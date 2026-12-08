@@ -128,3 +128,4 @@ config.json
 
 # logs
 logs/*
+!logs/.gitkeep

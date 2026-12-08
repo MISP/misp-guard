@@ -12,7 +12,7 @@ To prevent data leakage in high-security environments such as military networks 
 **Supported block rules:**
 * `compartments_rules`: Compartments can be interpreted as a VLAN where one or more MISP are living, each compartment defines to which other compartments allows to sync.
 * `taxonomies_rules`:
-  * `required_taxonomies`: Taxonomies that have to be present in a event, otherwise it will be blocked.
+  * `required_taxonomies`: Taxonomies that have to be present in an event, otherwise it will be blocked.
   * `allowed_tags`: For each of the `required_taxonomies` a subset of allowed tags can be specified.
   * `blocked_tags`: Tags that cannot be present in any of the event entities.
 * `blocked_distribution_levels`: Blocks if the event/objects/attributes matches one of the blocked distribution levels.
@@ -23,9 +23,9 @@ To prevent data leakage in high-security environments such as military networks 
   * `"4"`: Sharing Group
   * `"5"`: Inherit Event
 * `blocked_sharing_groups_uuids`: Blocks if the event/objects/attributes matches one of the blocked sharing groups uuids.
-* `blocked_attribute_types`: Blocks if the event contains an attribute matching one of this types.
-* `blocked_attribute_categories`: Blocks if the event contains an attribute matching one of this categories.
-* `blocked_object_types`: Blocks if the event contains an object matching one of this types.
+* `blocked_attribute_types`: Blocks if the event contains an attribute matching one of these types.
+* `blocked_attribute_categories`: Blocks if the event contains an attribute matching one of these categories.
+* `blocked_object_types`: Blocks if the event contains an object matching one of these types.
 
 **Allowlist**
 
@@ -313,7 +313,7 @@ The rules are checked in two stages:
 ### Installation
 ```bash
 $ git clone https://github.com/MISP/misp-guard.git
-$ cd src/
+$ cd misp-guard/src/
 $ apt install python3.12-venv
 $ python3.12 -m venv .venv
 $ source .venv/bin/activate
@@ -340,16 +340,23 @@ Done, outgoing MISP sync requests will be inspected and dropped according to the
 > NOTE: add `-v` to `mitmdump` to increase verbosity and display debug logs.
 
 ### Testing
- ```
- $ pip install pytest pytest-asyncio
- $ src src/
- $ pytest
- ```
+```bash
+$ pip install pytest pytest-asyncio
+$ cd src/
+$ pytest
+```
+
+### Linting
+```bash
+$ pip install ruff
+$ ruff check ./src
+$ ruff format --check ./src
+```
 
 ### Docker
 You can also run `misp-guard` using the `misp-docker/misp-guard`.
 
-You need to mount a valid `config.json`, use the [misp-docker](https://github.com/MISP/misp-docker) sample [config.json](https://github.com/MISP/misp-docker/blob/master/guard/config.json) file as the `misp-guard` container **relies on the a hardcoded instance named `misp_container` to replace the IP provided.**
+You need to mount a valid `config.json`, use the [misp-docker](https://github.com/MISP/misp-docker) sample [config.json](https://github.com/MISP/misp-docker/blob/master/guard/config.json) file as the `misp-guard` container **relies on a hardcoded instance named `misp_container` to replace the IP provided.**
 
 Example:
 ```bash

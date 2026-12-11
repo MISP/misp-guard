@@ -1464,6 +1464,55 @@ class TestMispGuard:
         )
         assert flow.response.status_code == 403
 
+    @pytest.mark.asyncio
+    async def test_pull_XUserOrgUUID_does_not_persist_across_flows(self, caplog):
+        """
+        The X-UserOrgUUID header of a response must only apply to that flow, it
+        must not leak into the instance rules used by later flows.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        path = "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56/deleted[]:0/deleted[]:1/excludeGalaxy:1/includeEventCorrelations:0/includeFeedCorrelations:0/includeWarninglistHits:0/excludeLocalTags:1"
+        with open(
+            "test/fixtures/test_event_xuserorguuid-blocked_sharing_group.json", "rb"
+        ) as f:
+            fixture = f.read()
+
+        def pull_event(user_org_uuid=None):
+            req = tutils.treq(
+                port=443,
+                host="instance1-comp1.com",
+                path=path,
+                method=b"GET",
+                headers=Headers(content_type="application/json"),
+            )
+            resp = tutils.tresp(
+                status_code=200,
+                headers=Headers(content_type="application/json"),
+                content=fixture,
+            )
+            if user_org_uuid is not None:
+                resp.headers["X-UserOrgUUID"] = user_org_uuid
+            flow = tflow.tflow(req=req, resp=resp)
+            flow.client_conn.peername = ("20.0.0.2", "22")
+            mispguard.request(flow)
+            mispguard.response(flow)
+            return flow
+
+        # first flow: org not in the sharing group, blocked
+        first = pull_event("8b9661a3-8544-4f8d-94be-cd7ebe87e922")
+        assert first.response.status_code == 403
+
+        # second flow: no header, the org membership check must be skipped
+        caplog.clear()
+        second = pull_event()
+        assert "(X-UserOrgUUID) not in sharing group" not in caplog.text
+        assert second.response.status_code == 200
+
+        for instance_rules in mispguard.config["instances"].values():
+            assert "X-UserOrgUUID" not in instance_rules
+
     def test_no_config_file(self, caplog) -> mispguard.MispGuard:
         mg = mispguard.MispGuard()
         self.addons.append(mg)

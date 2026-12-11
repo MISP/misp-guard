@@ -795,7 +795,7 @@ class MispGuard:
             rules = self.get_rules(flow)
             return self.process_analyst_data(rules, analyst_data, flow)
 
-    def get_rules(self, flow: MISPHTTPFlow) -> list:
+    def get_rules(self, flow: MISPHTTPFlow) -> dict:
         logger.debug("getting misp-guard instance rules")
         rules = {}
         if flow.is_push:
@@ -803,7 +803,9 @@ class MispGuard:
         if flow.is_pull:
             rules = self.config["instances"][flow.dst_instance_id]
 
-        return rules
+        # return a per-flow copy, flow-scoped data (e.g. the X-UserOrgUUID
+        # response header) must never be written back to the shared config
+        return dict(rules)
 
     def get_feed_rules(self, flow: MISPHTTPFlow) -> dict:
         logger.debug("getting misp-guard feed rules")

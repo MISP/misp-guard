@@ -2,10 +2,15 @@ name: test
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  tests:
+    name: tests (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
 
@@ -15,13 +20,34 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
+      - name: Install the locked dependencies (hashes verified)
         working-directory: src
-        run: |
-          python -m pip install --upgrade pip
-          pip install pytest pytest-asyncio
-          pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: Test with pytest
         working-directory: src
+        run: pytest -v
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the locked dependencies (hashes verified)
+        working-directory: src
+        run: pip install -r requirements-dev.txt
+      - name: Test with coverage (fails under the threshold of src/.coveragerc)
+        working-directory: src
         run: |
-          pytest
+          pytest --cov --cov-report=term-missing --cov-report=xml
+          coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: src/coverage.xml

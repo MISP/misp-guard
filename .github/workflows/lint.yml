@@ -1,0 +1,25 @@
+name: lint
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    name: ruff
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the locked tools (hashes verified)
+        working-directory: src
+        run: pip install -r requirements-dev.txt
+      - name: Ruff linter
+        run: ruff check src
+      - name: Ruff formatter
+        run: ruff format --check --diff src

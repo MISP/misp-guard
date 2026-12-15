@@ -127,7 +127,13 @@
                                         ]
                                     }
                                 }
-                            }
+                            },
+                            "required": [
+                                "required_taxonomies",
+                                "allowed_tags",
+                                "blocked_tags"
+                            ],
+                            "additionalProperties": false
                         },
                         "blocked_distribution_levels": {
                             "type": "array",
@@ -251,7 +257,13 @@
                                         ]
                                     }
                                 }
-                            }
+                            },
+                            "required": [
+                                "required_taxonomies",
+                                "allowed_tags",
+                                "blocked_tags"
+                            ],
+                            "additionalProperties": false
                         },
                         "blocked_distribution_levels": {
                             "type": "array",

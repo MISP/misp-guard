@@ -342,9 +342,18 @@ Done, outgoing MISP sync requests will be inspected and dropped according to the
 
 ### Testing
  ```
- $ pip install pytest pytest-asyncio
- $ src src/
+ $ cd src/
+ $ pip install -r requirements-dev.txt
  $ pytest
+ $ pytest --cov    # coverage of mispguard.py, fails under the threshold of .coveragerc
+ ```
+
+### Linting
+The code follows the Ruff formatter and linter rules of `ruff.toml`, checked by the `lint` workflow:
+ ```
+ $ pip install -r src/requirements-dev.txt
+ $ ruff check src
+ $ ruff format --check src
  ```
 
 ### Docker

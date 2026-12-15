@@ -3,21 +3,20 @@ This script filters out MISP events based on a set of rules.
 The rules are defined in a JSON file.
 """
 
-from functools import lru_cache, wraps
-from mitmproxy import http, ctx, connection, tcp, udp
-from mitmproxy.proxy import server_hooks
-from jsonschema import validate, Draft202012Validator, ValidationError
 import json
-import re
-from os.path import exists, abspath, dirname
-from urllib.parse import urlparse
 import logging
 import logging.config
-import yaml
 import re
+from functools import lru_cache, wraps
+from os.path import abspath, dirname, exists
+from urllib.parse import urlparse
 
-from watchdog.observers import Observer
+import yaml
+from jsonschema import Draft202012Validator, ValidationError, validate
+from mitmproxy import ctx, http, tcp, udp
+from mitmproxy.proxy import server_hooks
 from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 with open("logging.yaml", "r") as f:
     yaml_config = yaml.safe_load(f.read())
@@ -60,11 +59,23 @@ class ConfigWatcher(FileSystemEventHandler):
         self.reload_if_changed(event.dest_path)
 
     def reload_if_changed(self, path: str):
-        if abspath(path) == abspath(ctx.options.config):
-            # check if the config file was modified
-            if self.addon.config_checksum != hash(open(ctx.options.config).read()):
-                logger.info(f"{ctx.options.config} modified, reloading addon...")
-                self.addon.configure(True)
+        if abspath(path) != abspath(ctx.options.config):
+            return
+        # watchdog does not catch the exceptions of a handler, one would stop
+        # the watcher and the later changes would never be applied
+        try:
+            with open(ctx.options.config) as f:
+                content = f.read()
+        except OSError as e:
+            logger.error(
+                "failed to read config file %s, keeping the previous configuration: %s"
+                % (ctx.options.config, str(e))
+            )
+            return
+        # check if the config file was modified
+        if self.addon.config_checksum != hash(content):
+            logger.info(f"{ctx.options.config} modified, reloading addon...")
+            self.addon.configure(True)
 
 
 def fail_closed(hook):
@@ -360,6 +371,24 @@ class MispGuard:
         logger.info("MispGuard shutting down")
         self.observer.stop()
         self.observer.join()
+        self.stop_proxy_if_unloaded()
+
+    def stop_proxy_if_unloaded(self):
+        # mitmproxy also calls done when it unloads the addon without exiting,
+        # e.g. when the script file is modified. A new version that fails to
+        # load would leave mitmproxy forwarding every flow without the addon:
+        # stop mitmproxy instead, MISP Guard has to be restarted.
+        try:
+            master = ctx.master
+        except AttributeError:
+            return
+        if master.should_exit.is_set():
+            return
+        logger.error(
+            "MispGuard unloaded while mitmproxy is running, stopping mitmproxy; "
+            "restart MISP Guard to resume the traffic"
+        )
+        master.shutdown()
 
     @fail_closed
     def server_connect(self, data: server_hooks.ServerConnectionHookData):
@@ -784,8 +813,7 @@ class MispGuard:
             # ingested by MISP, its content cannot be evaluated reliably
             return self.forbidden(
                 flow,
-                "unexpected feed response status code %d"
-                % flow.response.status_code,
+                "unexpected feed response status code %d" % flow.response.status_code,
             )
 
         if flow.response.status_code != 200:
@@ -1165,7 +1193,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in event["Event"]:
+        if "Tag" not in event["Event"]:
             raise ForbiddenException("event is missing required taxonomies")
 
         for required_taxonomy in taxonomies_rules["required_taxonomies"]:
@@ -1196,7 +1224,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in attribute and not inherit_event_taxonomies:
+        if "Tag" not in attribute and not inherit_event_taxonomies:
             raise ForbiddenException("attribute is missing required taxonomies")
 
         tags = attribute.get("Tag", [])
@@ -1248,11 +1276,9 @@ class MispGuard:
             return True
 
         for tag in tags:
-            if tag["name"].lower().startswith(
-                required_taxonomy.lower() + ":"
-            ) and tag["name"].lower() not in [
-                allowed_tag.lower() for allowed_tag in allowed_tags
-            ]:
+            if tag["name"].lower().startswith(required_taxonomy.lower() + ":") and tag[
+                "name"
+            ].lower() not in [allowed_tag.lower() for allowed_tag in allowed_tags]:
                 raise ForbiddenException(
                     "%s has a non-allowed tag of required taxonomy %s: %s"
                     % (entity, required_taxonomy, tag["name"])
@@ -1285,7 +1311,10 @@ class MispGuard:
         self, blocked_sharing_groups_uuids: list, event: dict
     ) -> None:
         if blocked_sharing_groups_uuids and "SharingGroup" in event["Event"]:
-            if event["Event"]["SharingGroup"]["uuid"].lower() in [blocked_sharing_groups_uuid.lower() for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids]:
+            if event["Event"]["SharingGroup"]["uuid"].lower() in [
+                blocked_sharing_groups_uuid.lower()
+                for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids
+            ]:
                 raise ForbiddenException(
                     "event has blocked sharing group uuid: %s"
                     % event["Event"]["SharingGroup"]["uuid"]

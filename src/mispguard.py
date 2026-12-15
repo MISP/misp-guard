@@ -3,7 +3,7 @@ This script filters out MISP events based on a set of rules.
 The rules are defined in a JSON file.
 """
 
-from functools import lru_cache
+from functools import lru_cache, wraps
 from mitmproxy import http, ctx, connection, tcp, udp
 from mitmproxy.proxy import server_hooks
 from jsonschema import validate, Draft202012Validator, ValidationError
@@ -65,6 +65,27 @@ class ConfigWatcher(FileSystemEventHandler):
             if self.addon.config_checksum != hash(open(ctx.options.config).read()):
                 logger.info(f"{ctx.options.config} modified, reloading addon...")
                 self.addon.configure(True)
+
+
+def fail_closed(hook):
+    """
+    Rejects the flow when a hook raises an unexpected exception. mitmproxy
+    logs the exceptions raised by an addon hook and lets the flow continue,
+    so an exception escaping a hook would forward the flow unevaluated.
+    """
+
+    @wraps(hook)
+    def wrapper(self, data):
+        try:
+            return hook(self, data)
+        except Exception as ex:
+            logger.error(
+                "unexpected error in the %s hook, rejecting: %s"
+                % (hook.__name__, repr(ex))
+            )
+            self.reject_after_error(hook.__name__, data)
+
+    return wrapper
 
 
 class MISPHTTPFlow(http.HTTPFlow):
@@ -340,6 +361,7 @@ class MispGuard:
         self.observer.stop()
         self.observer.join()
 
+    @fail_closed
     def server_connect(self, data: server_hooks.ServerConnectionHookData):
         dst_host, dst_port = data.server.address
 
@@ -364,6 +386,7 @@ class MispGuard:
 
         data.server.error = "connection not allowed."
 
+    @fail_closed
     def tcp_start(self, flow: tcp.TCPFlow) -> None:
         """
         Non HTTP traffic is not presented to the HTTP hooks. The proxy options
@@ -373,20 +396,45 @@ class MispGuard:
         """
         self.forbidden_connection(flow, "TCP")
 
+    @fail_closed
     def tcp_message(self, flow: tcp.TCPFlow) -> None:
         flow.messages[-1].content = b""
 
+    @fail_closed
     def udp_start(self, flow: udp.UDPFlow) -> None:
         self.forbidden_connection(flow, "UDP")
 
+    @fail_closed
     def udp_message(self, flow: udp.UDPFlow) -> None:
         flow.messages[-1].content = b""
 
+    @fail_closed
     def websocket_start(self, flow: http.HTTPFlow) -> None:
         self.forbidden_connection(flow, "WebSocket")
 
+    @fail_closed
     def websocket_message(self, flow: http.HTTPFlow) -> None:
         flow.websocket.messages[-1].drop()
+
+    def reject_after_error(self, hook: str, data) -> None:
+        """
+        Fail secure action of `fail_closed`, it must not raise.
+        """
+        try:
+            if hook == "server_connect":
+                data.server.error = "connection not allowed."
+            elif hook in ("request", "response"):
+                data.metadata["mispguard_blocked"] = True
+                data.response = http.Response.make(
+                    403, b"Forbidden", {"Content-Type": "text/plain"}
+                )
+                self.forbidden(data, "unexpected error, rejecting %s" % hook)
+            elif hook in ("tcp_message", "udp_message"):
+                data.messages[-1].content = b""
+            elif hook == "websocket_message":
+                data.websocket.messages[-1].drop()
+        except Exception as ex:
+            logger.error("failed to reject after an error in %s: %s" % (hook, repr(ex)))
 
     def forbidden_connection(self, flow, protocol: str) -> None:
         server = flow.server_conn.address
@@ -399,6 +447,7 @@ class MispGuard:
             )
         )
 
+    @fail_closed
     def request(self, flow: http.HTTPFlow) -> None:
         feed = self.get_feed(flow)
         if feed is not None:
@@ -453,6 +502,7 @@ class MispGuard:
                 logger.error(ex)
                 return self.forbidden(flow, "unexpected error, rejecting request")
 
+    @fail_closed
     def response(self, flow: http.HTTPFlow) -> None:
         feed = self.get_feed(flow)
         if feed is not None:

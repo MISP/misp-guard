@@ -14,17 +14,21 @@
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "format": "url"
+                        "format": "uri"
                     }
                 },
                 "domains": {
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "format": "domain"
+                        "format": "hostname"
                     }
                 }
-            }
+            },
+            "required": [
+                "urls",
+                "domains"
+            ]
         },
         "compartments_rules": {
             "type": "object",
@@ -39,9 +43,13 @@
                                 "pattern": "^[a-z0-9_]+$"
                             }
                         }
-                    }
+                    },
+                    "additionalProperties": false
                 }
-            }
+            },
+            "required": [
+                "can_reach"
+            ]
         },
         "instances": {
             "type": "object",
@@ -100,15 +108,13 @@
                                 },
                                 "allowed_tags": {
                                     "type": "object",
-                                    "patternProperties": {
-                                        "^[a-z0-9_]+$": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "string",
-                                                "examples": [
-                                                    "tlp:clear"
-                                                ]
-                                            }
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "examples": [
+                                                "tlp:clear"
+                                            ]
                                         }
                                     }
                                 },
@@ -186,7 +192,8 @@
                         "blocked_object_types"
                     ]
                 }
-            }
+            },
+            "additionalProperties": false
         },
         "feeds": {
             "type": "object",
@@ -225,15 +232,13 @@
                                 },
                                 "allowed_tags": {
                                     "type": "object",
-                                    "patternProperties": {
-                                        "^[a-z0-9_]+$": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "string",
-                                                "examples": [
-                                                    "tlp:clear"
-                                                ]
-                                            }
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "examples": [
+                                                "tlp:clear"
+                                            ]
                                         }
                                     }
                                 },
@@ -308,7 +313,8 @@
                         "blocked_object_types"
                     ]
                 }
-            }
+            },
+            "additionalProperties": false
         }
     }
 }

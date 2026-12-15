@@ -577,6 +577,74 @@ class TestMispGuard:
         assert "request blocked: [WebSocket]" in caplog.text
         assert flow.websocket.messages[-1].dropped
 
+    @pytest.mark.parametrize("hook", ["request", "response"])
+    def test_unexpected_hook_error_rejects_the_flow(self, hook, caplog):
+        """
+        mitmproxy forwards a flow when an addon hook raises, an exception
+        escaping the evaluation must reject the flow instead.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        def broken(flow):
+            raise KeyError("urls")
+
+        mg.get_feed = broken
+        flow = tflow.tflow(resp=True)
+        getattr(mg, hook)(flow)
+
+        assert (
+            "unexpected error in the %s hook, rejecting: KeyError('urls')" % hook
+            in caplog.text
+        )
+        # the rejection is also recorded like every other rejection
+        assert "request blocked: [GET]/path - unexpected error, rejecting %s" % hook in caplog.text
+        assert flow.response.status_code == 403
+
+    def test_unexpected_server_connect_error_refuses_the_connection(self, caplog):
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        mg.config = {}
+
+        data = mispguard_server_hooks_data("instance1-comp1.com", 443)
+        mg.server_connect(data)
+
+        assert "unexpected error in the server_connect hook" in caplog.text
+        assert data.server.error == "connection not allowed."
+
+    @pytest.mark.parametrize(
+        "mutate, error",
+        [
+            (lambda c: c["allowlist"].pop("urls"), "'urls' is a required property"),
+            (lambda c: c["compartments_rules"].pop("can_reach"), "'can_reach' is a required property"),
+            (
+                lambda c: c["instances"].__setitem__("Instance-1", c["instances"].pop("instance_1_1")),
+                "'Instance-1' does not match any of the regexes",
+            ),
+            (lambda c: c["allowlist"]["domains"].append("not a domain!"), "is not a 'hostname'"),
+        ],
+    )
+    def test_schema_rejects_incomplete_config(self, mutate, error, caplog, tmp_path):
+        """
+        The keys the TSF relies on are required, and identifiers that do not
+        match the identifier pattern are rejected instead of not validated.
+        """
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        caplog.set_level("INFO")
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        mutate(config)
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            with pytest.raises(SystemExit):
+                tctx.configure(mg, config=str(config_file))
+
+        assert error in caplog.text
+
     def test_flow_checks_do_not_keep_flows_in_memory(self):
         """
         The flow based checks must not be cached, a cache keyed by the flow

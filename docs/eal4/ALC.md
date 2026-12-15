@@ -58,7 +58,7 @@ The coverage check fails when the line coverage of `src/mispguard.py` by the tes
 | Control | State on 2026-12-15 | Required before the evaluation |
 |-|-|-|
 | Required status checks | The checks exist in the workflows; the rule is to be added to `test-pass` | `required_status_checks` rule with `tests (3.12)`, `tests (3.13)`, `coverage` and `ruff`. |
-| Code owners | `.github/CODEOWNERS` assigns every file, and explicitly the TSF, its configuration, the CI and quality gates, the EAL 4 evidence and `SECURITY.md`, to the team `misp-guard-maintainers`; the team does not exist yet, so GitHub ignores the entries | Team `misp-guard-maintainers` created with write access to the repository and at least two members. |
+| Code owners | `.github/CODEOWNERS` assigns every file, and explicitly the TSF, its configuration, the CI and quality gates, the EAL 4 evidence and `SECURITY.md`, to the team `misp-guard-maintainers`, created on 2026-12-15 with 4 members; the team has no access to the repository yet, so GitHub ignores the entries | Write access of `misp-guard-maintainers` to the repository; `.github/CODEOWNERS` merged into the default branch. |
 | Access through the team | The 7 collaborators of the repository have the admin role; no team has access to the repository | Write access only through `misp-guard-maintainers`; admin role limited to the persons administering the repository settings. |
 | Approval of the last push | Not required (`require_last_push_approval: false`), so an author can push after the approval | Require the approval of the last push, and dismiss stale approvals on push. |
 | Protection of release tags | Not enabled (the ruleset targets branches) | Tag ruleset restricting the creation, update and deletion of `v*` tags to the release managers. |
@@ -188,7 +188,7 @@ The users are informed of the corrective actions through the security advisories
 | Item | Section |
 |-|-|
 | `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`) and scope limited to the default branch, approval of the last push, protection of the `v*` tags, CodeQL default setup (required by the `code_scanning` rule). | 1.5 |
-| Team `misp-guard-maintainers` (write access, at least two members, code owner); write access only through it, admin role limited; list of its members for the ITSEF. | 1.5 |
+| Write access of the team `misp-guard-maintainers` (created, 4 members) to the repository; write access only through it, admin role limited; list of its members for the ITSEF. | 1.5 |
 | Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
 | Commit of the tag `v1.5`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
 | Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

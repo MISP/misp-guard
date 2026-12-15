@@ -520,6 +520,63 @@ class TestMispGuard:
         assert caplog.text.count("request blocked") == 1
         assert flow.response.status_code == 403
 
+    def test_non_http_proxy_options_are_enforced(self, caplog):
+        """
+        The mitmproxy options that would relay non HTTP traffic without
+        presenting it to the HTTP hooks are reset, also when set later.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        for name, value in mg.ENFORCED_PROXY_OPTIONS.items():
+            current = getattr(self.tctx.options, name)
+            assert (list(current) if isinstance(value, list) else current) == value
+
+        caplog.clear()
+        self.tctx.options.update(rawtcp=True, tcp_hosts=["instance1-comp1.com"])
+
+        assert self.tctx.options.rawtcp is False
+        assert list(self.tctx.options.tcp_hosts) == []
+        assert (
+            "mitmproxy option rawtcp set to False, non HTTP traffic is not allowed"
+            in caplog.text
+        )
+
+    @pytest.mark.parametrize(
+        "protocol, make_flow",
+        [("TCP", tflow.ttcpflow), ("UDP", tflow.tudpflow)],
+    )
+    def test_non_http_flow_is_blocked(self, protocol, make_flow, caplog):
+        """
+        Second line of defence: a raw TCP or UDP flow is recorded and its
+        messages are not relayed.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = make_flow()
+        getattr(mg, protocol.lower() + "_start")(flow)
+        for _ in flow.messages:
+            getattr(mg, protocol.lower() + "_message")(flow)
+
+        assert (
+            "request blocked: [%s]%s:%s - non HTTP traffic not allowed"
+            % ((protocol,) + tuple(flow.server_conn.address))
+            in caplog.text
+        )
+        assert flow.messages[-1].content == b""
+
+    def test_websocket_flow_is_blocked(self, caplog):
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = tflow.twebsocketflow()
+        mg.websocket_start(flow)
+        mg.websocket_message(flow)
+
+        assert "request blocked: [WebSocket]" in caplog.text
+        assert flow.websocket.messages[-1].dropped
+
     def test_flow_checks_do_not_keep_flows_in_memory(self):
         """
         The flow based checks must not be cached, a cache keyed by the flow

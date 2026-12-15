@@ -4,7 +4,7 @@ The rules are defined in a JSON file.
 """
 
 from functools import lru_cache
-from mitmproxy import http, ctx, connection
+from mitmproxy import http, ctx, connection, tcp, udp
 from mitmproxy.proxy import server_hooks
 from jsonschema import validate, Draft202012Validator, ValidationError
 import json
@@ -199,7 +199,45 @@ class MispGuard:
             },
         ]
 
+    # mitmproxy options that would relay traffic without presenting it to the
+    # HTTP hooks: raw TCP/UDP, WebSockets and ignored hosts
+    ENFORCED_PROXY_OPTIONS = {
+        "rawtcp": False,
+        "websocket": False,
+        "tcp_hosts": [],
+        "udp_hosts": [],
+        "ignore_hosts": [],
+        "allow_hosts": [],
+    }
+
+    def enforce_proxy_options(self) -> bool:
+        """
+        Resets the mitmproxy options that would let non HTTP traffic bypass
+        the addon. Returns True if an option was changed, the change triggers
+        a new `configure` call.
+        """
+        updates = {}
+        for name, value in self.ENFORCED_PROXY_OPTIONS.items():
+            if name not in ctx.options:
+                continue
+            current = getattr(ctx.options, name)
+            if (list(current) if isinstance(value, list) else current) != value:
+                logger.info(
+                    "mitmproxy option %s set to %r, non HTTP traffic is not allowed"
+                    % (name, value)
+                )
+                updates[name] = value
+
+        if updates:
+            ctx.options.update(**updates)
+            return True
+
+        return False
+
     def configure(self, updated):
+        if self.enforce_proxy_options():
+            return
+
         if ctx.options.config and exists(ctx.options.config):
             try:
                 with open("config.schema.json", "r") as file:
@@ -325,6 +363,41 @@ class MispGuard:
                 )
 
         data.server.error = "connection not allowed."
+
+    def tcp_start(self, flow: tcp.TCPFlow) -> None:
+        """
+        Non HTTP traffic is not presented to the HTTP hooks. The proxy options
+        enforced in `configure` prevent it from being relayed; these hooks are
+        a second line of defence that records it and drops its content, as
+        mitmproxy does not stop a killed TCP, UDP or WebSocket flow.
+        """
+        self.forbidden_connection(flow, "TCP")
+
+    def tcp_message(self, flow: tcp.TCPFlow) -> None:
+        flow.messages[-1].content = b""
+
+    def udp_start(self, flow: udp.UDPFlow) -> None:
+        self.forbidden_connection(flow, "UDP")
+
+    def udp_message(self, flow: udp.UDPFlow) -> None:
+        flow.messages[-1].content = b""
+
+    def websocket_start(self, flow: http.HTTPFlow) -> None:
+        self.forbidden_connection(flow, "WebSocket")
+
+    def websocket_message(self, flow: http.HTTPFlow) -> None:
+        flow.websocket.messages[-1].drop()
+
+    def forbidden_connection(self, flow, protocol: str) -> None:
+        server = flow.server_conn.address
+        logger.error(
+            "request blocked: [%s]%s - non HTTP traffic not allowed - source: %s"
+            % (
+                protocol,
+                "%s:%s" % server if server else "unknown",
+                self.get_source(flow),
+            )
+        )
 
     def request(self, flow: http.HTTPFlow) -> None:
         feed = self.get_feed(flow)

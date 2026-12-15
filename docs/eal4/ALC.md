@@ -35,7 +35,7 @@ A change is accepted in `main` only when:
 - the change has been reviewed and approved by a maintainer **other than its author**; for a change of `src/mispguard.py`, `src/config.schema.json`, `src/requirements.*` or `.github/`, the review covers its impact on the security functions and on the evidence of `docs/eal4/`;
 - the evidence affected by the change is updated.
 
-A release is accepted when, in addition, the test evidence is regenerated on the release commit and the tag is signed.
+A release is accepted when, in addition, the test evidence is regenerated on the release candidate and archived under `docs/eal4/evidence/<version>/` ([ATE.md](ATE.md) Section 4), and the tag is signed.
 
 ### 1.5. Authorisation of Changes and Automation
 Write access to the repository is limited to the maintainers of the MISP project and is only granted through a team of the `MISP` GitHub organisation: the project lead at CIRCL approves every addition to and removal from the team, the membership is reviewed yearly, and a member's access is removed when they leave the project. The list of the accounts with write access at the date of the evaluation is provided to the evaluation facility. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
@@ -68,7 +68,7 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 - The Git history records, for every change, its author, date and content.
 - The pull requests record the review, the approvals and the results of the continuous integration.
 - The signed tags record the releases and their approval by the release manager.
-- These records are kept for the lifetime of the repository. The repository is mirrored and backed up on CIRCL infrastructure [TO CONFIRM: whether the pull request reviews and comments are included, e.g. through a scheduled GitHub migration archive].
+- These records are kept for the lifetime of the repository. The Git history is mirrored and backed up on CIRCL infrastructure; the pull requests, reviews and comments are only kept by GitHub, and a scheduled export of them (e.g. a GitHub migration archive) is to be added to the backup (Section 8).
 
 ## 2. Configuration Management Scope (ALC_CMS.4)
 
@@ -111,7 +111,7 @@ The development tools are identified in Section 6.
   $ git tag -v v1.5
   $ git checkout v1.5
   ```
-  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. The fingerprint is published on the CIRCL website, independently of the repository [TO CONFIRM: URL of the page].
+  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. The fingerprint is to be published on the CIRCL website, independently of the repository (Section 8).
 - The dependencies are delivered by the Python Package Index; their integrity is verified by `pip` against the hashes of `src/requirements.txt`, which is itself part of the verified tag.
 - Container images published by other projects are not part of the delivery of the TOE.
 
@@ -187,6 +187,6 @@ The users are informed of the corrective actions through the security advisories
 |-|-|
 | `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`), `CODEOWNERS` file, approval of the last push, protection of the `v*` tags. | 1.5 |
 | Write access through the `MISP` organisation team only (GitHub lists one direct collaborator on 2026-12-15), list of its members for the ITSEF. | 1.5 |
-| Backup of the pull request reviews and comments, if not yet included in the CIRCL backup. | 1.6 |
-| Commit of the tag `v1.5`; URL of the CIRCL page publishing the release key fingerprint. | 1.2, 3 |
+| Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
+| Commit of the tag `v1.5`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
 | Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

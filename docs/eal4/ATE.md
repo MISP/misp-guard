@@ -310,7 +310,7 @@ Actual results per test:
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
 | T-52 to T-64 | 16 | As in Section 3.2 | All PASSED |
 
-Since every assertion holds, the actual result of each test case is identical to its expected result. The complete verbose output of the run (one line per test case) is retained as evidence with the evaluation deliverables [TO CONFIRM: location of the archived output, e.g. ATE evidence file of the EAL 4 set]. The run on the CI matrix (Python 3.12 and 3.13) is recorded by the GitHub Actions workflow `test` [TO CONFIRM: run identifiers].
+Since every assertion holds, the actual result of each test case is identical to its expected result. For each release, the complete verbose output of the run (one line per test case) and the coverage report are archived in the repository under `docs/eal4/evidence/<version>/` ([evidence/README.md](evidence/README.md)), together with the identifiers of the GitHub Actions runs of the workflows `test` and `lint` on the same commit (Python 3.12 and 3.13). The output for `v1.5` is produced on the release candidate.
 
 ## 5. Analysis of Coverage (ATE_COV.2)
 
@@ -771,7 +771,7 @@ The developer tests are unit tests: they do not exercise mitmproxy itself (TLS i
 - A `docker compose` set-up with at least three MISP instances in two or more compartments, MISP Guard started as in AGD_PRE.md (`mitmdump -s mispguard.py --set config=config.json --certs ...` from `src/`), an HTTP(S) server serving a `misp` format feed, and a host outside the configuration. The MISP instances use MISP Guard as their proxy and trust its certificate authority.
 - Test cases: PUSH and PULL of compliant and non compliant events between instances (the MISP side must show the event not created or not updated); a PULL across a compartment boundary; fetch of a feed with entries removed from the manifest; sightings and analyst data synchronisation with and without `allow_sightings`; renewal of the synchronisation key with and without `allow_sync_auth_key_refresh`; a direct TCP connection, a WebSocket upgrade and a CONNECT to an undeclared host through the proxy (all refused); a configuration change during a synchronisation; termination of `mitmdump` with an invalid configuration (exit status); verification of `logs/misp-guard.log` (format, rotation, absence of event content and of control characters).
 - The expected results are derived from ADV_FSP.md and the observed results are recorded both on the MISP side (events present or absent, synchronisation logs) and in the TOE audit records.
-- [TO CONFIRM: the MISP version(s) used for the integration tests and whether the test bed is delivered with the TOE or kept by the evaluator.]
+- The test bed is built by the evaluation facility from the guidance (AGD_PRE.md, AGD_OPE.md), with MISP versions of its choice among those supported by MISP Guard; the developer supports it on request and is not delivering a test bed with the TOE.
 
 ## Appendix A. Data Driven Scenarios
 

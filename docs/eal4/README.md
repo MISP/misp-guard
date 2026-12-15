@@ -36,6 +36,7 @@ The documents follow the same structure as the EAL 2 evaluation in `docs/eal2/`,
 | [ALC.md](ALC.md) | ALC_CMC.4, ALC_CMS.4, ALC_DEL.1, ALC_DVS.1, ALC_LCD.1, ALC_TAT.1, ALC_FLR.2 | Life-cycle support. |
 | [ATE.md](ATE.md) | ATE_COV.2, ATE_DPT.1, ATE_FUN.1 | Test plan, procedures and results, coverage and depth analyses. |
 | [AVA.md](AVA.md) | AVA_VAN.3 (evaluator activity) | Developer input to the vulnerability analysis. |
+| [evidence/](evidence/README.md) | ATE_FUN.1 | Archived test output and coverage report of each release. |
 
 ATE_IND.2 and AVA_VAN.3 are evaluator activities; the evidence above supports them.
 

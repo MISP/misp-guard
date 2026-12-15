@@ -784,6 +784,7 @@ The administrators review the logs periodically, escalate the anomalies, and con
 | Tests | `src/test/` |
 | Continuous integration | `.github/workflows/test.yml` |
 | Guidance | `README.md`, Section 11 of this document |
+| Security flaw reporting policy | `SECURITY.md` |
 | Evaluation evidence | `docs/Common Criteria EAL 2 Evaluation.md`, `docs/img/` |
 
 The dependencies are maintained by third parties and are not under the configuration management of the TOE; their exact versions and the hashes of their distribution files are under configuration management in `src/requirements.txt`.
@@ -799,6 +800,9 @@ The dependencies are maintained by third parties and are not under the configura
   ```
   `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used.
 - Container images published by other projects are not part of the delivery of the TOE.
+
+### 12.4. Security Flaw Reporting
+Security vulnerabilities are reported to CIRCL, encrypted with the key published in `SECURITY.md`, and not through public issues. Confirmed vulnerabilities are fixed in a new release, a CVE is requested even for minor issues, and the fixes are listed in the release notes and in Section 14.2. This is not a claim of ALC_FLR, which is not part of EAL 2.
 
 ## 13. Tests
 

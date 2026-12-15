@@ -524,6 +524,7 @@ class MispGuard:
                     logger.info(
                         "request from allowed url - skipping further processing"
                     )
+                    return self.allowed(flow, "request")
             except ForbiddenException as ex:
                 logger.error(ex)
                 return self.forbidden(flow, str(ex))
@@ -533,6 +534,10 @@ class MispGuard:
 
     @fail_closed
     def response(self, flow: http.HTTPFlow) -> None:
+        if flow.metadata.get("mispguard_blocked"):
+            # the response is the 403 set by the TOE when it rejected the
+            # request, the rejection is already recorded
+            return
         feed = self.get_feed(flow)
         if feed is not None:
             try:
@@ -572,6 +577,7 @@ class MispGuard:
                     logger.info(
                         "response from allowed url - skipping further processing"
                     )
+                    return self.allowed(flow, "response")
             except ForbiddenException as ex:
                 logger.error(ex)
                 return self.forbidden(flow, str(ex))
@@ -1138,10 +1144,8 @@ class MispGuard:
         self.check_blocked_analyst_data_distribution_levels(
             rules["blocked_distribution_levels"], analyst_data
         )
-        # TODO: MISP does not support sharing group UUIDs for analyst data
-        # self.check_blocked_analyst_data_sharing_groups_uuids(
-        #     rules["blocked_sharing_groups_uuids"], analyst_data
-        # )
+        # MISP does not provide sharing group UUIDs for analyst data, the
+        # blocked_sharing_groups_uuids rule does not apply to them
 
     def check_analyst_relationship_rules(
         self, rules: dict, analyst_relationship: dict
@@ -1180,10 +1184,8 @@ class MispGuard:
                 rules, analyst_relationship["related_object"]
             )
 
-        # TODO: MISP does not support have sharing group UUIDs for analyst data
-        # self.check_blocked_analyst_data_sharing_groups_uuids(
-        #     rules["blocked_sharing_groups_uuids"], analyst_relationship
-        # )
+        # MISP does not provide sharing group UUIDs for analyst data, the
+        # blocked_sharing_groups_uuids rule does not apply to them
 
     def check_event_required_taxonomies(
         self, taxonomies_rules: dict, event: dict
@@ -1502,18 +1504,6 @@ class MispGuard:
                 % analyst_data["distribution"]
             )
 
-    def check_blocked_analyst_data_sharing_groups_uuids(
-        self, blocked_sharing_groups_uuids: list, analyst_data: dict
-    ) -> None:
-        if analyst_data["SharingGroup"]["uuid"].lower() in [
-            blocked_sharing_groups_uuid.lower()
-            for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids
-        ]:
-            raise ForbiddenException(
-                "analyst data has blocked sharing group uuid: %s"
-                % analyst_data["SharingGroup"]["uuid"]
-            )
-
     def forbidden(
         self, flow: MISPHTTPFlow, message: str = "endpoint not allowed"
     ) -> None:
@@ -1542,6 +1532,12 @@ class MispGuard:
     def get_source(self, flow: http.HTTPFlow) -> str:
         src_ip = flow.client_conn.peername[0]
         src_instance_id = getattr(flow, "src_instance_id", None)
+        if src_instance_id is None:
+            # flows not enriched, e.g. allowlisted or rejected before the
+            # classification, are recorded with the declared source instance
+            src_instance_id = (
+                (self.config or {}).get("instances_host_mapping", {}).get(src_ip)
+            )
         if src_instance_id is not None:
             return "%s (%s)" % (src_ip, src_instance_id)
 

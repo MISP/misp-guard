@@ -318,6 +318,15 @@ class TestMispGuard:
             in caplog.text
         )
         assert flow.response.status_code == 200
+        # allowlisted flows are recorded like the other allowed flows (N18)
+        assert (
+            "request allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)"
+            in caplog.text
+        )
+        assert (
+            "response allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)"
+            in caplog.text
+        )
 
     @pytest.mark.asyncio
     async def test_allowed_url_from_unknown_src_is_blocked(self, caplog):
@@ -701,6 +710,42 @@ class TestMispGuard:
         assert (
             "MispGuard unloaded while mitmproxy is running" in caplog.text
         ) is not shutting_down
+
+    @pytest.mark.asyncio
+    async def test_response_to_a_rejected_request_is_not_evaluated(self, caplog):
+        """
+        The 403 set by the TOE when it rejects a request goes through the
+        response hook: it is not evaluated again and the rejection is
+        recorded once, with the declared source instance.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        req = tutils.treq(
+            port=443, host="unknown.example", path="/events/view/1", method=b"GET"
+        )
+        flow = tflow.tflow(req=req, resp=False)
+        flow.client_conn.peername = ("10.0.0.1", "22")
+        mispguard.request(flow)
+        mispguard.response(flow)
+
+        assert flow.response.status_code == 403
+        assert caplog.text.count("request blocked:") == 1
+        assert (
+            "request blocked: [GET]/events/view/1 - destination host unknown.example "
+            "does not exist in instances hosts mapping - source: 10.0.0.1 (instance_1_1)"
+            in caplog.text
+        )
+        assert "response allowed" not in caplog.text
+
+    def test_watchdog_logger_level(self):
+        """
+        logging.yaml sets the level of the watchdog logger, its records
+        below WARNING are not written.
+        """
+        import logging
+
+        assert logging.getLogger("watchdog").level == logging.WARNING
 
     def test_flow_checks_do_not_keep_flows_in_memory(self):
         """

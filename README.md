@@ -45,11 +45,12 @@ To prevent data leakage in high-security environments such as military networks 
 See sample config [here](src/test/test_config.json).
 
 ## Evaluation
-`misp-guard` has been evaluated at Evaluation Assurance Level 2 (EAL 2) under the Common Criteria framework, covering its filtering capabilities, logging mechanisms, configuration options and integration with MISP instances.
+`misp-guard` has been evaluated by its developer following the structure of the Common Criteria Evaluation Assurance Level 2 (EAL 2) package, covering its filtering capabilities, logging mechanisms, configuration options and integration with MISP instances. This developer evaluation is not a Common Criteria certification.
 
-* [MISP Guard - Common Criteria EAL 2 Evaluation](docs/Common%20Criteria%20EAL%202%20Evaluation.md)
+* [MISP Guard - Common Criteria EAL 2 Evaluation](docs/eal2/README.md)
+* [MISP Guard - Common Criteria EAL 4 developer evidence](docs/eal4/README.md) and the [EAL 4 gap analysis and certification plan](docs/EAL4_REPORT.md)
 
-The report documents the target of evaluation, the security target, the functional specification of every supported filtering rule, the high level design, the test plan and results, and the vulnerability assessment conducted on the addon.
+The evaluation documents the target of evaluation, the security target, the functional specification of every supported filtering rule, the high level design, the test plan and results, and the vulnerability assessment conducted on the addon.
 
 ## PUSH
 ```mermaid
@@ -330,7 +331,7 @@ $ pip3 install -r requirements.txt
     MispGuard initialized
     Proxy server listening at *:8888
     ``` 
-    _Do not add `-k` (`--ssl-insecure`): it disables the verification of the destination certificates. Install the certificates of the destination instances in the trust store used by mitmproxy instead. See Section 11 of the [evaluation document](docs/Common%20Criteria%20EAL%202%20Evaluation.md) for the evaluated configuration._
+    _Do not add `-k` (`--ssl-insecure`): it disables the verification of the destination certificates. Install the certificates of the destination instances in the trust store used by mitmproxy instead. See the [preparative procedures](docs/eal2/AGD_PRE.md) for the evaluated configuration._
 
 3. Configure the proxy in your MISP instance, set the following MISP  `Proxy.host` and `Proxy.port` settings accordingly.
 

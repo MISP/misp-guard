@@ -1,8 +1,8 @@
 ## MISP Guard security advisories
-The security fixes of MISP Guard are listed in the [release notes](https://github.com/MISP/misp-guard/releases) and in Section 14.2 of the [Common Criteria evaluation document](docs/Common%20Criteria%20EAL%202%20Evaluation.md). The advisories of the MISP project are published on the [MISP project website](https://www.misp-project.org/security#advisories).
+The security fixes of MISP Guard are listed in the [release notes](https://github.com/MISP/misp-guard/releases) and in Section 2 of the [vulnerability assessment](docs/eal2/AVA.md) of the Common Criteria evaluation. The advisories of the MISP project are published on the [MISP project website](https://www.misp-project.org/security#advisories).
 
 ## Supported versions
-Security fixes are provided for the latest release of MISP Guard. Users are expected to upgrade to the latest release, verifying its signed tag as described in the evaluation document (Section 12.3).
+Security fixes are provided for the latest release of MISP Guard. Users are expected to upgrade to the latest release, verifying its signed tag as described in Section 3 of the [life-cycle document](docs/eal2/ALC.md).
 
 ## Reporting security vulnerabilities for MISP Guard
 

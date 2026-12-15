@@ -84,7 +84,7 @@
                         "allow_sightings": {
                             "type": "boolean",
                             "default": false,
-                            "description": "Allows the sightings synchronization towards this instance, [POST]/sightings/bulkSaveSightings/[UUID] and [POST]/sightings/restSearch/event requests."
+                            "description": "Allows the sightings synchronization towards this instance, [POST]/sightings/bulkSaveSightings/[UUID], [POST]/sightings/restSearch/event and [POST]/sightings/filterSightingUuidsForPush/[UUID] requests."
                         },
                         "taxonomies_rules": {
                             "type": "object",

@@ -485,10 +485,48 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert (
             "request blocked: [GET]/users/view/me.json - destination port is not allowed"
-            in caplog.text
+            " - source: 20.0.0.2 (instance_2_2)" in caplog.text
         )
+        # a single record per blocked request
+        assert caplog.text.count("request blocked") == 1
 
         assert flow.response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_compartment_not_reachable(self, caplog):
+        """
+        Test that a request towards a compartment the source compartment
+        cannot reach is blocked, with a single record including the source.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        mock_request = tutils.treq(
+            port=443,
+            host="instance1-comp2.com",
+            path="/users/view/me.json",
+            method=b"GET",
+        )
+
+        flow = tflow.tflow(req=mock_request)
+        # compartment_3 cannot reach compartment_2
+        flow.client_conn.peername = ("30.0.0.1", "22")
+        mispguard.request(flow)
+
+        assert (
+            "request blocked: [GET]/users/view/me.json - cannot reach compartment"
+            " - source: 30.0.0.1 (instance_1_3)" in caplog.text
+        )
+        assert caplog.text.count("request blocked") == 1
+        assert flow.response.status_code == 403
+
+    def test_flow_checks_do_not_keep_flows_in_memory(self):
+        """
+        The flow based checks must not be cached, a cache keyed by the flow
+        keeps the processed flows and their message bodies referenced.
+        """
+        for method in ("can_reach_compartment", "can_reach_dst_host_port"):
+            assert not hasattr(getattr(mispguard.MispGuard, method), "cache_info")
 
     def feed_flow(self, path: str, fixture_file: str = None, status_code: int = 200,
                   host: str = "feed1.com", port: int = 443, method: bytes = b"GET",
@@ -1236,22 +1274,24 @@ class TestMispGuard:
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_feed_non_200_response_passthrough(self, caplog):
+    @pytest.mark.parametrize("status_code", [301, 302, 304, 307, 308])
+    async def test_feed_non_200_response_passthrough(self, status_code: int, caplog):
         """
-        Test that a feed response without event data is passed through.
+        Test that a feed response without event data (not modified or
+        redirection) is passed through.
         """
         caplog.set_level("INFO")
         mispguard = self.load_mispguard()
 
         flow = self.feed_flow(
-            "/doc/misp/feed-osint/manifest.json", status_code=304
+            "/doc/misp/feed-osint/manifest.json", status_code=status_code
         )
         mispguard.request(flow)
         mispguard.response(flow)
 
         assert "MispGuard initialized" in caplog.text
         assert "request blocked" not in caplog.text
-        assert flow.response.status_code == 304
+        assert flow.response.status_code == status_code
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status_code", [201, 203, 206])
@@ -1465,6 +1505,54 @@ class TestMispGuard:
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
+    async def test_pull_XUserOrgUUID_all_orgs_server_skips_check(self, caplog):
+        """
+        Test that the X-UserOrgUUID check is skipped when a server of the
+        sharing group has the `all_orgs` flag, every organisation of that
+        server is then part of the sharing group.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        with open(
+            "test/fixtures/test_event_xuserorguuid-blocked_sharing_group.json", "r"
+        ) as f:
+            fixture = json.load(f)
+
+        event = fixture.get("Event", fixture)
+        event["SharingGroup"]["SharingGroupServer"] = [
+            {"all_orgs": True, "server_id": "0", "sharing_group_id": "1"}
+        ]
+
+        path = "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56/deleted[]:0/deleted[]:1/excludeGalaxy:1/includeEventCorrelations:0/includeFeedCorrelations:0/includeWarninglistHits:0/excludeLocalTags:1"
+        req = tutils.treq(
+            port=443,
+            host="instance1-comp1.com",
+            path=path,
+            method=b"GET",
+            headers=Headers(content_type="application/json"),
+        )
+        resp = tutils.tresp(
+            status_code=200,
+            headers=Headers(content_type="application/json"),
+            content=json.dumps(fixture).encode(),
+        )
+        # not a member organisation of the sharing group
+        resp.headers["X-UserOrgUUID"] = "8b9661a3-8544-4f8d-94be-cd7ebe87e922"
+
+        flow = tflow.tflow(req=req, resp=resp)
+        flow.client_conn.peername = ("20.0.0.2", "22")
+        mispguard.request(flow)
+        mispguard.response(flow)
+
+        assert (
+            "sharing group server with `all_orgs` flag found, skip X-UserOrgUUID check"
+            in caplog.text
+        )
+        assert "(X-UserOrgUUID) not in sharing group" not in caplog.text
+        assert flow.response.status_code == 200
+
+    @pytest.mark.asyncio
     async def test_pull_XUserOrgUUID_does_not_persist_across_flows(self, caplog):
         """
         The X-UserOrgUUID header of a response must only apply to that flow, it
@@ -1539,6 +1627,32 @@ class TestMispGuard:
                 self.tctx = tctx
             except SystemExit:
                 assert "failed to load config file: " in caplog.text
+
+    def test_schema_validation_error_does_not_log_schema(self, caplog, tmp_path):
+        """
+        Test that a configuration rejected by the schema logs the validation
+        error and its location, not the whole schema.
+        """
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        caplog.set_level("INFO")
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config["instances"]["instance_1_1"]["port"] = "not a port"
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            with pytest.raises(SystemExit):
+                tctx.configure(mg, config=str(config_file))
+
+        assert (
+            "failed to load config file: invalid configuration: 'not a port' is not "
+            "of type 'integer' (at: instances/instance_1_1/port)" in caplog.text
+        )
+        assert "$schema" not in caplog.text
+        assert "description" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_allowed_flow_is_logged_with_source(self, caplog):

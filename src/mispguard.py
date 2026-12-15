@@ -6,7 +6,7 @@ The rules are defined in a JSON file.
 from functools import lru_cache
 from mitmproxy import http, ctx, connection
 from mitmproxy.proxy import server_hooks
-from jsonschema import validate, Draft202012Validator
+from jsonschema import validate, Draft202012Validator, ValidationError
 import json
 import re
 from os.path import exists, abspath, dirname
@@ -240,6 +240,21 @@ class MispGuard:
                 # match the most specific feed base path first
                 feeds.sort(key=lambda feed: len(feed["path"]), reverse=True)
 
+            except ValidationError as e:
+                # log only the failing value path and the error message, not
+                # the schema
+                error = "invalid configuration: %s (at: %s)" % (
+                    e.message,
+                    "/".join(str(p) for p in e.absolute_path) or "/",
+                )
+                if self.config:
+                    logger.error(
+                        "failed to reload config file, keeping the previous configuration: %s"
+                        % error
+                    )
+                    return
+                logger.error("failed to load config file: %s" % error)
+                exit(1)
             except Exception as e:
                 if self.config:
                     # a running guard keeps enforcing the last valid
@@ -1407,7 +1422,8 @@ class MispGuard:
 
         return self.config["instances_host_mapping"][flow.request.host]
 
-    @lru_cache
+    # the flow based checks are not cached, a cache keyed by the flow would
+    # keep the processed flows (and their message bodies) referenced in memory
     def can_reach_dst_host_port(self, flow: MISPHTTPFlow) -> bool:
         logger.debug(
             "host reach check - src: %s, dst: %s:%d"
@@ -1417,17 +1433,8 @@ class MispGuard:
         if flow.request.port == self.config["instances"][flow.dst_instance_id]["port"]:
             return True
 
-        logger.error(
-            "request blocked: [%s]%s - %s"
-            % (
-                flow.request.method,
-                flow.request.path,
-                "destination port is not allowed",
-            )
-        )
-        return False
+        raise ForbiddenException("destination port is not allowed")
 
-    @lru_cache
     def can_reach_compartment(self, flow: MISPHTTPFlow) -> bool:
         logger.debug(
             "compartment reach check - src: %s, dst: %s"
@@ -1440,11 +1447,7 @@ class MispGuard:
         ):
             return True
 
-        logger.error(
-            "request blocked: [%s]%s - %s"
-            % (flow.request.method, flow.request.path, "cannot reach compartment")
-        )
-        return False
+        raise ForbiddenException("cannot reach compartment")
 
     @lru_cache
     def is_allowed_endpoint(self, method: str, path: str) -> bool:

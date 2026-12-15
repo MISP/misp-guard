@@ -123,7 +123,7 @@ The TOE was evaluated in the following configuration. Other versions of the depe
 | watchdog | 6.0.0 | Configuration file monitoring (environment) |
 | Operating system | Linux | Host of the TOE (environment) |
 
-The `src/requirements.txt` file of the repository lists the dependencies without their version. The versions of the evaluated configuration have to be installed explicitly, as described in Section 11.1.
+The `src/requirements.txt` file of the repository pins the direct dependencies to the versions of the evaluated configuration. Their own dependencies are not pinned; they are resolved by `pip` at installation time (Section 11.1).
 
 ### 3.2. TOE Overview and Usage
 
@@ -165,7 +165,7 @@ The user group requirements that motivated MISP Guard are listed below, together
 | `src/config.schema.json` | JSON schema the configuration is validated against. |
 | `src/logging.yaml` | Default logging configuration. |
 | `src/config.json.dist` | Sample configuration. |
-| `src/requirements.txt` | List of the dependencies. |
+| `src/requirements.txt` | List of the dependencies, pinned to the evaluated versions. |
 | `README.md`, `docs/` | Guidance and evaluation documents. |
 
 **Logical boundary**: the TSF comprise the flow control, fail secure, audit generation and configuration management functions described in Section 8.
@@ -555,7 +555,7 @@ The configuration is a JSON document validated against `config.schema.json` befo
 The identifiers of instances and compartments are lower case alphanumeric strings with underscores. A source or destination is recognised by its IP address or host name as declared in `ip` and `host`.
 
 #### 8.6.2. Loading and Reloading
-- At start-up, a missing or invalid configuration (not JSON, not valid against the schema) is logged and MISP Guard terminates.
+- At start-up, a missing or invalid configuration (not JSON, not valid against the schema) is logged and MISP Guard terminates. A schema violation is logged as `invalid configuration: <message> (at: <path of the invalid value>)`, without the schema.
 - The directory of the configuration file is watched. When the content of the file changes, the new configuration is validated and fully parsed before it replaces the one in use. If it is missing or invalid, the error is logged and the last valid configuration remains enforced.
 - Each successful load logs `configuration loaded` followed by the complete loaded configuration, so the configuration in force at any time, and the changes between two loads, can be reconstructed from the audit records. The identity of the person who modified the file is not recorded by the TOE; it is a matter of the operating system (OE.ACCESS).
 
@@ -579,8 +579,8 @@ Every rejection results in a `403 Forbidden` response and in an audit record `re
 | Undeclared source | `source host <ip> does not exist in instances hosts mapping` |
 | Undeclared destination | `destination host <host> does not exist in instances hosts mapping` |
 | Endpoint not mediated (preceded by `rejecting non allowed request to <path>` or `rejecting non allowed feed request to <path>`) | `endpoint not allowed` |
-| Destination port not allowed (preceded by a `request blocked` record with reason `destination port is not allowed`) | `endpoint not allowed` |
-| Compartment not reachable (preceded by a `request blocked` record with reason `cannot reach compartment`) | `endpoint not allowed` |
+| Destination port not allowed | `destination port is not allowed` |
+| Compartment not reachable | `cannot reach compartment` |
 | Conditional endpoint not enabled (preceded by `endpoint <path> is not enabled for instance <id>, set <setting>: true to allow it`, or the equivalent for a feed) | `endpoint not allowed` |
 | Search without `minimal` and `published` | `{'minimal': 1, 'published': 1} is required for /events/index requests` (or `/galaxy_clusters/restSearch`) |
 | Message cannot be parsed | `empty message body`, `empty request body`, `invalid JSON body`, `no Event property in request body`, `invalid feed manifest body` |
@@ -638,7 +638,7 @@ Each HTTP flow is processed independently in the hooks invoked by mitmproxy, wit
 The MISP synchronization protocol and the fetching of a remote feed are carried over HTTPS. To evaluate the content, MISP Guard terminates the connection of the requesting instance and opens a separate connection towards the destination. As a consequence:
 - **Key material**: MISP Guard holds the private key of the certificate presented to the MISP instances (`--certs`). Its compromise would allow an attacker to impersonate the destinations towards the instances that trust it. It must be readable only by the user running MISP Guard (OE.TLS, OE.ACCESS).
 - **Trust**: the MISP instances must trust that certificate only for the synchronization performed through MISP Guard. Adding it to a system wide trust store extends the trust beyond its purpose.
-- **Plaintext in memory**: the content of every mediated exchange exists in clear text in the memory of the TOE while the rules are evaluated. No event content is written to disk.
+- **Plaintext in memory**: the content of every mediated exchange exists in clear text in the memory of the TOE while the rules are evaluated. The TOE keeps no reference to a flow once it has been processed (no cache keyed by the flow). No event content is written to disk.
 - **Authentication of the destination**: mitmproxy verifies the certificate of the destination by default. The option `--ssl-insecure` (`-k`) disables this verification and must not be used (OE.TLS).
 
 The TLS implementation is a property of mitmproxy, outside the TOE.
@@ -723,7 +723,7 @@ The installation and setup instructions are in the `README.md` file of the repos
    $ cd misp-guard/src
    $ python3.12 -m venv .venv
    $ . .venv/bin/activate
-   $ pip install mitmproxy==12.1.1 jsonschema[format]==4.24.0 PyYAML==6.0.2 watchdog==6.0.0
+   $ pip install -r requirements.txt
    ```
 3. **Create a dedicated, non privileged user** to run MISP Guard. Only this user can write `src/logs/`. The configuration file, `config.schema.json` and `logging.yaml` are only writable by the administrators and readable by the MISP Guard user.
 4. **Generate the interception certificate and key** (OE.TLS), store them in a file readable only by the MISP Guard user, and configure each MISP instance to trust that certificate for its synchronization only, not in a system wide trust store.
@@ -770,7 +770,7 @@ The administrators review the logs periodically, escalate the anomalies, and con
 - The TOE is developed in the Git repository https://github.com/MISP/misp-guard. Every change is a commit, and changes are integrated through pull requests in the `main` branch.
 - Each release is uniquely identified by a signed annotated tag (`vX.Y` or `vX.Y.Z`) and the corresponding commit. The TOE of this evaluation is identified by the tag `v1.5`.
 - The version of this document and the TOE version it covers are stated in its header, and the document is part of the tagged revision.
-- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.10, 3.11 and 3.12.
+- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.12 and 3.13, with the dependency versions of `src/requirements.txt`.
 
 ### 12.2. Configuration Management Scope (ALC_CMS.2)
 
@@ -818,20 +818,21 @@ All tests pass on the evaluated revision; the complete output is in Section 18.3
 |-|-|-|
 | TSFI-1 | Source verification (R1) | `test_pull_unknown_src_host`, `test_feed_request_from_unknown_src_host_is_blocked`, `test_allowed_domain_from_unknown_src_is_blocked`, `test_allowed_url_from_unknown_src_is_blocked` |
 | TSFI-1 | Destination host and port, upstream connections (R3, FDP_IFF.1.5) | `test_pull_unknown_dst_host`, `test_dst_port_not_allowed`, `test_feed_host_connection_is_allowed` |
-| TSFI-1 | Compartments (R3) | `test_rules_pull[pull_event_not_allowed_compartment]`, `test_rules_push[push_*_event_not_allowed_compartment]` |
+| TSFI-1 | Compartments (R3) | `test_compartment_not_reachable`, `test_rules_pull[pull_event_not_allowed_compartment]`, `test_rules_push[push_*_event_not_allowed_compartment]` |
 | TSFI-1 | Mediated endpoints and search parameters (R4) | `test_non_allowed_endpoint_is_blocked`, `test_reject_non_minimal_events_index`, `test_reject_non_minimal_galaxy_clusters_rest_search`, `test_pull_event_head_passthrough` |
 | TSFI-1 | Conditional endpoints (R4) | `test_sync_auth_key_refresh_is_allowed_if_enabled`, `test_sync_auth_key_refresh_is_blocked_if_not_enabled`, `test_sync_auth_key_refresh_other_user_is_blocked`, `test_sightings_are_blocked_if_not_enabled[*]`, `test_rules_pull[pull_sightings_non-blocked]`, `test_rules_push[push_sightings_non-blocked]` |
 | TSFI-1 | Content rules on events, attributes, objects, shadow attributes, event reports (R5) | `test_rules_pull[*]`, `test_rules_push[*]` (blocked tags, required taxonomies, allowed tags, distribution levels, sharing groups, attribute types and categories, object types) |
 | TSFI-1 | Content rules on galaxy clusters and analyst data (R5) | `test_rules_pull[pull_galaxy_*]`, `test_rules_pull[pull_analyst_*]`, `test_rules_push[push_galaxy_cluster_*]`, `test_rules_push[push_analyst_*]`, `test_rules_push[push_new_event_blocked_*_note/opinion/relationship_distribution]` |
-| TSFI-1 | `X-UserOrgUUID` check (R5) | `test_pull_XUserOrgUUID_mismatch[*]`, `test_pull_XUserOrgUUID_does_not_persist_across_flows` |
+| TSFI-1 | `X-UserOrgUUID` check (R5) | `test_pull_XUserOrgUUID_mismatch[*]`, `test_pull_XUserOrgUUID_all_orgs_server_skips_check`, `test_pull_XUserOrgUUID_does_not_persist_across_flows` |
 | TSFI-1 | Allowlists (FDP_IFF.1.4) | `test_allowed_domain_from_known_src_is_allowed`, `test_allowed_url_from_known_src_is_allowed` and the two unknown source tests |
-| TSFI-1 | Feeds: endpoints, manifest and event filtering, status handling (R2, R5, FDP_IFF.1.3) | `test_feed_*` (29 test cases) |
+| TSFI-1 | Feeds: endpoints, manifest and event filtering, status handling (R2, R5, FDP_IFF.1.3) | `test_feed_*` (33 test cases, including the passthrough of `301`, `302`, `304`, `307` and `308` responses) |
 | TSFI-1 | Malformed messages (FPT_FLS.1) | `test_pull_event_empty_response_invalid_json`, `test_feed_invalid_manifest_is_blocked`, `test_feed_signature_of_non_event_is_blocked`, `test_feed_non_200_success_response_is_blocked[*]` |
-| TSFI-2 | Configuration loading, validation and reload (FMT_SMF.1, FPT_FLS.1) | `test_no_config_file`, `test_invalid_config_file`, `test_config_reload` |
+| TSFI-2 | Configuration loading, validation and reload (FMT_SMF.1, FPT_FLS.1) | `test_no_config_file`, `test_invalid_config_file`, `test_schema_validation_error_does_not_log_schema`, `test_config_reload` |
 | TSFI-3 | Start-up with and without configuration | `test_no_config_file`, and every test through `MispGuard initialized` |
-| TSFI-4 | Audit records (FAU_GEN.1) | `test_allowed_flow_is_logged_with_source`, `test_blocked_flow_is_logged_with_source`, `test_shutdown_is_logged`, and the log assertions of the other tests |
+| TSFI-4 | Audit records (FAU_GEN.1) | `test_allowed_flow_is_logged_with_source`, `test_blocked_flow_is_logged_with_source`, `test_shutdown_is_logged`, `test_dst_port_not_allowed` and `test_compartment_not_reachable` (a single record per rejection), and the log assertions of the other tests |
+| — | No flow kept in memory after its processing (Section 9.5) | `test_flow_checks_do_not_keep_flows_in_memory` |
 
-Behaviours not covered by a dedicated test: the skip of the `X-UserOrgUUID` check for sharing groups including an `all_orgs` server; the forwarding of redirections (`3xx`) of feed responses (the non successful status passthrough is tested with `304`). The `--certs` option is a mitmproxy function outside the TOE.
+The `--certs` option is a mitmproxy function outside the TOE.
 
 ### 13.5. Independent Testing (ATE_IND.2)
 In this developer evaluation the tests were executed by the developer. An independent evaluator can reproduce them with the procedure of Section 13.2 on the delivered revision.
@@ -872,6 +873,10 @@ The following issue was fixed after v1.4 and is included in v1.5:
 | Severity | Description | Fix |
 |-|-|-|
 | Low | The `X-UserOrgUUID` value received in a response could be kept in the shared rules and applied to later flows. It is now scoped to the flow it was received in. | [#35](https://github.com/MISP/misp-guard/pull/35) |
+| Low | The compartment and destination port checks were cached by flow (`functools.lru_cache`), keeping up to 128 processed flows, with their message bodies, referenced in memory. The cache was removed. | v1.5 |
+| Informational | A configuration rejected by the schema was logged together with the schema. Only the validation message and the path of the invalid value are now logged. | v1.5 |
+| Informational | The compartment and destination port rejections produced two `request blocked` records, the first one without source. They now produce a single record with the reason and the source. | v1.5 |
+| Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now pins the evaluated versions and the continuous integration runs on Python 3.12 and 3.13. | v1.5 |
 
 The review of revision 1.4 of this document identified statements that did not match the code: galaxy clusters and analyst data were described as evaluated against every rule while only their distribution level is evaluated; the `[POST]/sightings/filterSightingUuidsForPush/[UUID]` endpoint was not listed; configuration changes were described as logged per attribute while the full loaded configuration is logged; log review scripts were mentioned that do not exist; access controls enforced by the operating system were described as TOE functions. These statements are corrected in this revision.
 
@@ -1228,126 +1233,132 @@ platform linux -- Python 3.12.3, pytest-8.4.1, pluggy-1.6.0 -- /home/user/misp-g
 rootdir: /home/user/misp-guard/src
 plugins: asyncio-1.0.0
 asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collecting ... collected 164 items
+collecting ... collected 172 items
 
 test/test_misp_guard.py::TestMispGuard::test_reject_non_minimal_events_index PASSED [  0%]
 test/test_misp_guard.py::TestMispGuard::test_reject_non_minimal_galaxy_clusters_rest_search PASSED [  1%]
 test/test_misp_guard.py::TestMispGuard::test_non_allowed_endpoint_is_blocked PASSED [  1%]
 test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_is_allowed_if_enabled PASSED [  2%]
-test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_is_blocked_if_not_enabled PASSED [  3%]
+test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_is_blocked_if_not_enabled PASSED [  2%]
 test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_other_user_is_blocked PASSED [  3%]
 test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/bulkSaveSightings/5e168365-4391-44bd-851a-b48a14c30d77] PASSED [  4%]
 test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/restSearch/event] PASSED [  4%]
 test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/filterSightingUuidsForPush/5e168365-4391-44bd-851a-b48a14c30d77] PASSED [  5%]
-test/test_misp_guard.py::TestMispGuard::test_allowed_domain_from_unknown_src_is_blocked PASSED [  6%]
+test/test_misp_guard.py::TestMispGuard::test_allowed_domain_from_unknown_src_is_blocked PASSED [  5%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_domain_from_known_src_is_allowed PASSED [  6%]
-test/test_misp_guard.py::TestMispGuard::test_allowed_url_from_unknown_src_is_blocked PASSED [  7%]
+test/test_misp_guard.py::TestMispGuard::test_allowed_url_from_unknown_src_is_blocked PASSED [  6%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_url_from_known_src_is_allowed PASSED [  7%]
 test/test_misp_guard.py::TestMispGuard::test_pull_event_head_passthrough PASSED [  8%]
-test/test_misp_guard.py::TestMispGuard::test_pull_event_empty_response_invalid_json PASSED [  9%]
+test/test_misp_guard.py::TestMispGuard::test_pull_event_empty_response_invalid_json PASSED [  8%]
 test/test_misp_guard.py::TestMispGuard::test_pull_unknown_src_host PASSED [  9%]
-test/test_misp_guard.py::TestMispGuard::test_pull_unknown_dst_host PASSED [ 10%]
+test/test_misp_guard.py::TestMispGuard::test_pull_unknown_dst_host PASSED [  9%]
 test/test_misp_guard.py::TestMispGuard::test_dst_port_not_allowed PASSED [ 10%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_blocked_events_are_removed PASSED [ 11%]
+test/test_misp_guard.py::TestMispGuard::test_compartment_not_reachable PASSED [ 11%]
+test/test_misp_guard.py::TestMispGuard::test_flow_checks_do_not_keep_flows_in_memory PASSED [ 11%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_blocked_events_are_removed PASSED [ 12%]
 test/test_misp_guard.py::TestMispGuard::test_feed_manifest_non_blocked_events_are_untouched PASSED [ 12%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomies PASSED [ 12%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomies PASSED [ 13%]
 test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_non_allowed_tag PASSED [ 13%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_required_taxonomy_untagged_attribute PASSED [ 14%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags0-True] PASSED [ 14%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags0-True] PASSED [ 15%]
 test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags1-False] PASSED [ 15%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_category_letter_case PASSED [ 15%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_category_letter_case PASSED [ 16%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_blocked_tag PASSED [ 16%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_required_taxonomy_non_allowed_tag PASSED [ 17%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_non_blocked PASSED [ 17%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_non_blocked PASSED [ 18%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_type PASSED [ 18%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_non_blocked PASSED [ 18%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_non_blocked PASSED [ 19%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[person-domain-object with a blocked type: person] PASSED [ 19%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[domain-ip-email-attribute with a blocked type: email] PASSED [ 20%]
 test/test_misp_guard.py::TestMispGuard::test_feed_event_signature_passthrough PASSED [ 20%]
 test/test_misp_guard.py::TestMispGuard::test_feed_signature_of_non_event_is_blocked PASSED [ 21%]
-test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_blocked_if_not_enabled PASSED [ 21%]
+test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_blocked_if_not_enabled PASSED [ 22%]
 test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_allowed_if_enabled PASSED [ 22%]
 test/test_misp_guard.py::TestMispGuard::test_feed_cache_wrong_method_is_blocked PASSED [ 23%]
 test/test_misp_guard.py::TestMispGuard::test_feed_non_allowed_endpoint_is_blocked PASSED [ 23%]
 test/test_misp_guard.py::TestMispGuard::test_feed_request_from_unknown_src_host_is_blocked PASSED [ 24%]
 test/test_misp_guard.py::TestMispGuard::test_feed_request_to_non_feed_path_is_blocked PASSED [ 25%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough PASSED [ 25%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[201] PASSED [ 26%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[203] PASSED [ 26%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[206] PASSED [ 27%]
-test/test_misp_guard.py::TestMispGuard::test_feed_invalid_manifest_is_blocked PASSED [ 28%]
-test/test_misp_guard.py::TestMispGuard::test_feed_host_connection_is_allowed PASSED [ 28%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_tags] PASSED [ 29%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_attribute_tags] PASSED [ 29%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_tags] PASSED [ 30%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_distribution] PASSED [ 31%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_distribution] PASSED [ 31%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_distribution] PASSED [ 32%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_distribution] PASSED [ 32%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_sharing_group] PASSED [ 33%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_sharing_group] PASSED [ 34%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_sharing_group] PASSED [ 34%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_sharing_group] PASSED [ 35%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_type] PASSED [ 35%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_type] PASSED [ 36%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_category] PASSED [ 37%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_category] PASSED [ 37%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_type] PASSED [ 38%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_tag] PASSED [ 39%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_distribution] PASSED [ 39%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_sharing_group] PASSED [ 40%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_type] PASSED [ 40%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_category] PASSED [ 41%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_shadow_attributes_blocked_type] PASSED [ 42%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_non-blocked] PASSED [ 42%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_not_allowed_compartment] PASSED [ 43%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_taxonomy] PASSED [ 43%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_allowed_tag] PASSED [ 44%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_blocked_tag] PASSED [ 45%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_allowed_tag] PASSED [ 45%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_blocked_distribution_evel] PASSED [ 46%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_non-blocked_distribution_level] PASSED [ 46%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_sightings_non-blocked] PASSED [ 47%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_blocked_distribution_level] PASSED [ 48%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_blocked_distribution_level] PASSED [ 48%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_blocked_distribution_level] PASSED [ 49%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_non-blocked] PASSED [ 50%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_non-blocked] PASSED [ 50%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_non-blocked] PASSED [ 51%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[analyst_data_index_minimal_non-blocked] PASSED [ 51%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_report_distribution] PASSED [ 52%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_tags] PASSED [ 53%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_tags] PASSED [ 53%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_tags] PASSED [ 54%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags0] PASSED [ 54%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_tags] PASSED [ 55%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[301] PASSED [ 25%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[302] PASSED [ 26%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[304] PASSED [ 26%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[307] PASSED [ 27%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[308] PASSED [ 27%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[201] PASSED [ 28%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[203] PASSED [ 29%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[206] PASSED [ 29%]
+test/test_misp_guard.py::TestMispGuard::test_feed_invalid_manifest_is_blocked PASSED [ 30%]
+test/test_misp_guard.py::TestMispGuard::test_feed_host_connection_is_allowed PASSED [ 30%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_tags] PASSED [ 31%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_attribute_tags] PASSED [ 31%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_tags] PASSED [ 32%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_distribution] PASSED [ 33%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_distribution] PASSED [ 33%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_distribution] PASSED [ 34%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_distribution] PASSED [ 34%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_sharing_group] PASSED [ 35%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_sharing_group] PASSED [ 36%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_sharing_group] PASSED [ 36%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_sharing_group] PASSED [ 37%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_type] PASSED [ 37%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_type] PASSED [ 38%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_category] PASSED [ 38%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_category] PASSED [ 39%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_type] PASSED [ 40%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_tag] PASSED [ 40%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_distribution] PASSED [ 41%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_sharing_group] PASSED [ 41%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_type] PASSED [ 42%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_category] PASSED [ 43%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_shadow_attributes_blocked_type] PASSED [ 43%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_non-blocked] PASSED [ 44%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_not_allowed_compartment] PASSED [ 44%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_taxonomy] PASSED [ 45%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_allowed_tag] PASSED [ 45%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_blocked_tag] PASSED [ 46%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_allowed_tag] PASSED [ 47%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_blocked_distribution_evel] PASSED [ 47%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_non-blocked_distribution_level] PASSED [ 48%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_sightings_non-blocked] PASSED [ 48%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_blocked_distribution_level] PASSED [ 49%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_blocked_distribution_level] PASSED [ 50%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_blocked_distribution_level] PASSED [ 50%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_non-blocked] PASSED [ 51%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_non-blocked] PASSED [ 51%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_non-blocked] PASSED [ 52%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[analyst_data_index_minimal_non-blocked] PASSED [ 52%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_report_distribution] PASSED [ 53%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_tags] PASSED [ 54%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_tags] PASSED [ 54%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_tags] PASSED [ 55%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags0] PASSED [ 55%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_tags] PASSED [ 56%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags1] PASSED [ 56%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_distribution] PASSED [ 56%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_tags] PASSED [ 57%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_distribution] PASSED [ 57%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_distribution] PASSED [ 58%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_distribution] PASSED [ 57%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_tags] PASSED [ 58%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_distribution] PASSED [ 58%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_distribution] PASSED [ 59%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_distribution] PASSED [ 59%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_distribution] PASSED [ 59%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_distribution] PASSED [ 60%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_distribution] PASSED [ 60%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_sharing_group] PASSED [ 61%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_distribution] PASSED [ 60%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_distribution] PASSED [ 61%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_distribution] PASSED [ 61%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_sharing_group] PASSED [ 62%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_distribution] PASSED [ 62%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_sharing_group] PASSED [ 62%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_sharing_group] PASSED [ 63%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_sharing_group] PASSED [ 63%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_sharing_group] PASSED [ 64%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_sharing_group] PASSED [ 64%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_sharing_group] PASSED [ 65%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_sharing_group] PASSED [ 65%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_sharing_group] PASSED [ 65%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_sharing_group] PASSED [ 66%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_category] PASSED [ 66%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_sharing_group] PASSED [ 67%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_type] PASSED [ 67%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_type] PASSED [ 68%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_type] PASSED [ 68%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_category] PASSED [ 68%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_category] PASSED [ 69%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_category] PASSED [ 69%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_type] PASSED [ 70%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_type] PASSED [ 70%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_shadow_attributes_blocked_type] PASSED [ 71%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_shadow_attributes_blocked_type] PASSED [ 71%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_shadow_attributes_blocked_type] PASSED [ 72%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_non-blocked] PASSED [ 72%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_non-blocked] PASSED [ 73%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_not_allowed_compartment] PASSED [ 73%]
@@ -1357,43 +1368,45 @@ test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_missing_required_allowed_tag] PASSED [ 76%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_required_allowed_tag] PASSED [ 76%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_required_taxonomy_blocked_tag] PASSED [ 77%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_blocked_tag] PASSED [ 78%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_blocked_tag] PASSED [ 77%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_required_taxonomy_allowed_tag] PASSED [ 78%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_allowed_tag] PASSED [ 79%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_galaxy_cluster_blocked_distribution] PASSED [ 79%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_galaxy_cluster_non-blocked_distribution] PASSED [ 80%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_sightings_non-blocked] PASSED [ 81%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_sightings_non-blocked] PASSED [ 80%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_note_distribution] PASSED [ 81%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_opinion_distribution] PASSED [ 82%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_opinion_distribution] PASSED [ 81%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_relationship_distribution] PASSED [ 82%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_note_distribution] PASSED [ 83%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_opinion_distribution] PASSED [ 84%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_opinion_distribution] PASSED [ 83%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_analyst_relationship_distribution] PASSED [ 84%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_note_distribution] PASSED [ 85%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_note_distribution] PASSED [ 84%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_opinion_distribution] PASSED [ 85%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_analyst_relationship_distribution] PASSED [ 86%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_notes_non-blocked] PASSED [ 87%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_notes_non-blocked] PASSED [ 86%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_notes_blocked_distribution] PASSED [ 87%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_non-blocked] PASSED [ 88%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_blocked_distribution] PASSED [ 89%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_non-blocked] PASSED [ 89%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_distribution] PASSED [ 90%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_non-blocked] PASSED [ 87%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_blocked_distribution] PASSED [ 88%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_non-blocked] PASSED [ 88%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_distribution] PASSED [ 89%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_event_distribution] PASSED [ 90%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_attribute_distribution] PASSED [ 91%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_object_distribution] PASSED [ 92%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[filter_analyst_data_for_push_non-blocked] PASSED [ 92%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_distribution] PASSED [ 93%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_attribute_distribution] PASSED [ 90%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_object_distribution] PASSED [ 91%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[filter_analyst_data_for_push_non-blocked] PASSED [ 91%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_distribution] PASSED [ 92%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_report_blocked_distribution] PASSED [ 93%]
-test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-blocked_sharing_group] PASSED [ 94%]
-test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-attribute_blocked_sharing_group] PASSED [ 95%]
-test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-object-attribute_blocked_sharing_group] PASSED [ 95%]
-test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_does_not_persist_across_flows PASSED [ 96%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-blocked_sharing_group] PASSED [ 93%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-attribute_blocked_sharing_group] PASSED [ 94%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-object-attribute_blocked_sharing_group] PASSED [ 94%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_all_orgs_server_skips_check PASSED [ 95%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_does_not_persist_across_flows PASSED [ 95%]
 test/test_misp_guard.py::TestMispGuard::test_no_config_file PASSED       [ 96%]
 test/test_misp_guard.py::TestMispGuard::test_invalid_config_file PASSED  [ 97%]
+test/test_misp_guard.py::TestMispGuard::test_schema_validation_error_does_not_log_schema PASSED [ 97%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_flow_is_logged_with_source PASSED [ 98%]
 test/test_misp_guard.py::TestMispGuard::test_blocked_flow_is_logged_with_source PASSED [ 98%]
 test/test_misp_guard.py::TestMispGuard::test_shutdown_is_logged PASSED   [ 99%]
 test/test_misp_guard.py::TestMispGuard::test_config_reload PASSED        [100%]
 
-======================= 164 passed, 3 warnings in 2.39s ========================
+======================= 172 passed, 3 warnings in 1.73s ========================
 ```

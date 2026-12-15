@@ -330,7 +330,7 @@ $ pip3 install -r requirements.txt
     MispGuard initialized
     Proxy server listening at *:8888
     ``` 
-    _Add `-k` to accept self-signed certificates._
+    _Do not add `-k` (`--ssl-insecure`): it disables the verification of the destination certificates. Install the certificates of the destination instances in the trust store used by mitmproxy instead. See Section 11 of the [evaluation document](docs/Common%20Criteria%20EAL%202%20Evaluation.md) for the evaluated configuration._
 
 3. Configure the proxy in your MISP instance, set the following MISP  `Proxy.host` and `Proxy.port` settings accordingly.
 

@@ -28,6 +28,11 @@ The only role is the administrator, who manages the configuration and reviews th
 
 Edit the configuration file in place. The change is applied automatically; check that the log contains `configuration loaded` and not `failed to reload config file`. If the reload failed, the previous configuration is still enforced.
 
+
+### 3.1. Upgrading MISP Guard
+
+Stop MISP Guard before replacing `mispguard.py` (e.g. with `git pull` or `git checkout`), then verify the delivery and start it again. mitmproxy reloads a modified script while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`) so that no flow is forwarded while the TSF is not loaded. Until it is restarted, the MISP instances cannot synchronize.
+
 ## 4. Reviewing the Logs (OE.AUDIT)
 
 The log file is a text file that can be reviewed with standard tools, for example:

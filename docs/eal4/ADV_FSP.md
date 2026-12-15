@@ -371,7 +371,7 @@ mitmproxy invokes the `server_connect` hook before opening each upstream connect
 |-|-|-|
 | E-5 `destination port <port> for host <host> is not allowed` | Declared instance host with another port. | Connection refused. |
 | E-14 `unexpected error in the server_connect hook, rejecting: <exception repr>` | Exception raised by the hook (1.3-C5). | Connection refused. |
-| `connection not allowed.` (connection error, not a TOE log record) | Any refused connection. | mitmproxy does not open the connection, logs `server connection to <address> killed before connect: connection not allowed.` (mitmproxy record, not a TOE record) and fails the client request. `[TO CONFIRM: the HTTP status returned by mitmproxy 12.1.1 to the client in that case (502 expected).]` |
+| `connection not allowed.` (connection error, not a TOE log record) | Any refused connection. | mitmproxy does not open the connection, logs `server connection to <address> killed before connect: connection not allowed.` (mitmproxy record, not a TOE record) and fails the client request. With mitmproxy 12.1.1 the client receives `502 Bad Gateway` (verified, e.g. `Cannot connect to <host>:<port>: Connection killed: connection not allowed.` for a `CONNECT` to an undeclared port). |
 
 No TOE audit record is generated for a refused connection to an undeclared host (only the mitmproxy record). An exception in the hook refuses the connection (1.3-C5) and is recorded as E-14.
 
@@ -459,10 +459,10 @@ The schema is `src/config.schema.json` (`$schema` draft-07). It is applied with 
 | `allow_sync_auth_key_refresh` | boolean | no | - | `false` | Enables endpoint C1 towards this instance (R4). |
 | `allow_sightings` | boolean | no | - | `false` | Enables endpoints C2 to C4 towards this instance (R4). |
 | `taxonomies_rules` | object | yes | - | - | Taxonomy rules of the rule set (R5). |
-| `taxonomies_rules.required_taxonomies` | array of string | no (schema); required by the code | - | none | Taxonomies of which events (and stand-alone attributes) must hold a tag. If absent, any event-carrying flow is rejected with RSN-18/19. |
-| `taxonomies_rules.allowed_tags` | object | no (schema); required by the code | values: arrays of strings | none | Per required taxonomy, the allowed tags. Looked up with the exact (case sensitive) required taxonomy name. |
+| `taxonomies_rules.required_taxonomies` | array of string | yes | - | - | Taxonomies of which events (and stand-alone attributes) must hold a tag. |
+| `taxonomies_rules.allowed_tags` | object | yes | values: arrays of strings | none | Per required taxonomy, the allowed tags. Looked up with the exact (case sensitive) required taxonomy name. |
 | `taxonomies_rules.allowed_tags.<taxonomy>` | array of string | no | any key (e.g. `admiralty-scale`), validated through `additionalProperties` | absent or empty: any tag of the taxonomy is allowed | Allowed tags of `<taxonomy>`. |
-| `taxonomies_rules.blocked_tags` | array of string | no (schema); required by the code | - | none | Tags rejected on events and attributes. |
+| `taxonomies_rules.blocked_tags` | array of string | yes | - | - | Tags rejected on events and attributes. |
 | `blocked_distribution_levels` | array of string | yes | items in `"0"` to `"5"` | - | Distribution levels rejected on every entity. |
 | `blocked_sharing_groups_uuids` | array of string | yes | items `format: uuid` | - | Sharing group UUIDs rejected on events, attributes, objects. |
 | `blocked_attribute_types` | array of string | yes | - | - | Attribute types rejected. |
@@ -493,7 +493,7 @@ The rule set members are those listed from `taxonomies_rules` to `blocked_object
 | 2-L7 | Any failure in 2-L3 to 2-L6: at start-up record E-2 and exit with status 1; on reload record E-1 and keep the previous configuration. A schema violation is reported as `invalid configuration: <message> (at: <path>)`, where `<path>` is the `/` separated path of the invalid value, or `/` for the root. | FPT_FLS.1 |
 | 2-L8 | Replace the configuration, then the parsed feeds, store the hash of the file content, and schedule the watcher on the directory of the file (rescheduled if the directory changed). | FMT_SMF.1 |
 | 2-L9 | Record I-3, I-4 (the loaded configuration, including the host mapping) and I-5. | FAU_GEN.1 |
-| 2-L10 | **Reload**: on a modification event for a path equal to the configuration path, or a move event whose destination is that path, compare the hash of the file content with the stored one; if different, record I-1 and perform 2-L1 to 2-L9. Creation and deletion events are not handled. | FMT_SMF.1 |
+| 2-L10 | **Reload**: on a modification event for a path equal to the configuration path, or a move event whose destination is that path, compare the hash of the file content with the stored one; if different, record I-1 and perform 2-L1 to 2-L9. Creation and deletion events are not handled. If the file cannot be read at that moment, record E-17 and keep the previous configuration; the watcher keeps running. | FMT_SMF.1 |
 | 2-L11 | **Restrictive defaults**: the optional settings `allow_sync_auth_key_refresh`, `allow_sightings`, `allow_caching` are read with `false` as default; no instance, feed or compartment relationship exists unless declared; the sample `config.json.dist` holds empty allowlists. | FMT_MSA.3 |
 
 ### 7.5. Error Messages
@@ -505,9 +505,10 @@ The rule set members are those listed from `taxonomies_rules` to `blocked_object
 | E-1 `failed to reload config file, keeping the previous configuration: invalid configuration: <message> (at: <path>)` | ERROR | Schema violation on reload. | Previous configuration kept. |
 | E-1 `failed to reload config file, keeping the previous configuration: <error>` | ERROR | Any other failure on reload. | Previous configuration kept. |
 | E-3 `config file <path> not found, keeping the previous configuration` | ERROR | `configure` invoked with a missing file while a configuration is loaded. | Previous configuration kept. |
+| E-17 `failed to read config file <path>, keeping the previous configuration: <error>` | ERROR | The watcher cannot read the file after a change notification (e.g. replaced or removed at that moment). | Previous configuration kept; the watcher keeps running. |
 | E-4 ``failed to load config file, use: `--set config=config.json` `` | ERROR | `config` option empty or file missing at start-up. | Exit status 1. |
 
-`[TO CONFIRM: exit(1) raises SystemExit, which the mitmproxy hook wrapper (safecall, which catches Exception only) does not catch; the process is expected to terminate with status 1. To be confirmed by test with mitmdump 12.1.1.]`
+`exit(1)` raises `SystemExit`, which the mitmproxy hook wrapper (`safecall`, which catches `Exception` only) does not catch: verified with mitmdump 12.1.1, the process terminates with the exit status `1` (missing configuration, invalid JSON, schema violation).
 
 ## 8. TSFI-3 Start-up
 
@@ -550,13 +551,15 @@ The delivered `logging.yaml` defines: formatter `simple` `%(asctime)s - %(name)s
 | 3-B3 | `load`: declare the option `config` (string, default `""`). | - |
 | 3-B4 | `configure`: 2-L1 to 2-L9; exit 1 on a missing or invalid configuration. | FPT_FLS.1, FMT_MSA.3 |
 | 3-B5 | `done` (shutdown): record I-6 and stop the watcher. | FAU_GEN.1 |
+| 3-B6 | `done` while mitmproxy is not exiting (addon unloaded, e.g. `mispguard.py` modified): record E-16 and stop mitmproxy; the proxy no longer accepts connections and must be restarted. | FPT_FLS.1, FDP_IFC.1 |
 
 ### 8.5. Error Messages
 
 | Message | Condition | Behaviour |
 |-|-|-|
 | E-2, E-4 | Missing or invalid configuration, missing `config.schema.json`. | Exit status 1 (Section 7.5). |
-| No TOE message | `logging.yaml` missing or invalid in the working directory, or a dependency missing. | The import of the addon fails. mitmproxy 12.1.1 catches the error in its script loader (`script_error_handler`) and logs it. `[TO CONFIRM: whether mitmdump then keeps running without the addon, i.e. as a proxy without the TSF. Code reading of mitmproxy/addons/script.py suggests it does; see Section 11, note 13.]` |
+| E-16 | Addon unloaded while mitmproxy runs (3-B6). | mitmproxy stops (exit status 0). |
+| No TOE message | `logging.yaml` missing or invalid in the working directory, or a dependency missing. | The import of the addon fails. mitmproxy 12.1.1 catches the error in its script loader (`script_error_handler`) and logs it. At start-up, mitmdump 12.1.1 then terminates with the exit status `1` (`Error logged during startup, exiting...`, verified with a missing `logging.yaml`). **While running**, mitmproxy unloads the addon and reloads the script when `mispguard.py` is modified. The addon then writes E-16 and stops mitmproxy, whether the modified script is valid or not: without this, a script that fails to import would leave mitmproxy running without the addon, forwarding every flow (finding N23 of `docs/EAL4_REPORT.md`, verified with mitmdump 12.1.1 before and after the fix). MISP Guard must be restarted after any modification of `mispguard.py`; the TSF files should not be modifiable by the service account ([AGD_PRE.md](AGD_PRE.md), [AGD_OPE.md](AGD_OPE.md)). |
 
 ## 9. TSFI-4 Audit Records
 
@@ -573,7 +576,7 @@ The records are written with the Python logging library by the logger `logging.g
 | Field | Content |
 |-|-|
 | Date and time | `%(asctime)s`: `YYYY-MM-DD HH:MM:SS,mmm`, local time of the host (OE.TIME). |
-| Logger | `%(name)s`. `[TO CONFIRM: under mitmdump the module is loaded as __mitmproxy_script__.mispguard, which is expected to be the logger name; the test suite, which imports the module as src.mispguard, shows src.mispguard.]` |
+| Logger | `%(name)s`. Under mitmdump the module is loaded as `__mitmproxy_script__.mispguard`, which is the logger name of the records (verified); the test suite, which imports the module as `src.mispguard`, shows `src.mispguard`. |
 | Level | `INFO`, `WARNING` or `ERROR`. |
 | Message | One of the templates below, with control characters removed. |
 
@@ -581,7 +584,7 @@ Fields are separated by ` - `. The standard output additionally holds `<function
 
 `<source>` is the source IP address of the client connection, followed by ` (<instance_id>)` when the source has been resolved to a declared instance during the processing of the flow. `<method>` and `<path>` are the request method and path (with query string).
 
-mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to ... killed before connect: ...`) through the root logger; they are not TOE records. `[TO CONFIRM: that mitmproxy records at INFO and above reach the file handler of logging.yaml under mitmdump 12.1.1.]`
+mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to ... killed before connect: ...`) through the root logger; they are not TOE records. Verified with mitmdump 12.1.1: the mitmproxy records at INFO and above (e.g. `mitmproxy.proxy.server`, `mitmproxy.addons.script`) are written to the log file by the file handler of `logging.yaml`.
 
 ### 9.4. Records
 
@@ -620,6 +623,8 @@ mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to
 | E-13 | ERROR | ``endpoint <path> is not enabled for instance <instance_id>, set `<setting>: true` to allow it`` | Conditional endpoint setting disabled for the destination instance. | 1.1 |
 | E-14 | ERROR | `unexpected error in the <hook> hook, rejecting: <exception repr>` | Exception escaping a hook (`fail_closed`); `<hook>` is `server_connect`, `request`, `response`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start` or `websocket_message`; `<exception repr>` is `repr()` of the exception, e.g. `KeyError('urls')`. For the `request` and `response` hooks it is followed by E-11 with RSN-18 / RSN-19; for the other hooks no E-11 is produced. | 1.1, 1.2, 1.3, 1.4 |
 | E-15 | ERROR | `failed to reject after an error in <hook>: <exception repr>` | The fail closed action following E-14 raised an exception. | 1.1, 1.2, 1.3, 1.4 |
+| E-16 | ERROR | `MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic` | mitmproxy unloaded the addon without exiting (modification of `mispguard.py`); mitmproxy is stopped. | 3 |
+| E-17 | ERROR | `failed to read config file <path>, keeping the previous configuration: <error>` | The configuration file cannot be read after a change notification. | 2 |
 
 ### 9.5. Content of the Records
 
@@ -630,7 +635,7 @@ The records contain no event content other than: the paths (which may include UU
 | SFR element | TSFIs | Actions and messages |
 |-|-|-|
 | FAU_GEN.1.1 a) start-up and shutdown of the audit functions | TSFI-3, TSFI-4 | 3-B4 (I-5), 3-B5 (I-6). |
-| FAU_GEN.1.1 c) configuration load and reload, with content | TSFI-2, TSFI-4 | 2-L9 (I-3, I-4, I-5), 2-L10 (I-1), 2-L7 (E-1, E-2), 2-L2 (E-3, E-4). |
+| FAU_GEN.1.1 c) configuration load and reload, with content | TSFI-2, TSFI-4 | 2-L9 (I-3, I-4, I-5), 2-L10 (I-1, E-17), 2-L7 (E-1, E-2), 2-L2 (E-3, E-4). |
 | FAU_GEN.1.1 c) flows forwarded | TSFI-1.1, TSFI-1.2, TSFI-4 | 1.1-Q12, 1.1-S6, 1.2-Q5, 1.2-S8 (I-17); allowlisted: 1.1-Q3, 1.1-S3 (I-7, I-8, I-9, I-10). |
 | FAU_GEN.1.1 c) flows rejected with reason | TSFI-1.1, TSFI-1.2, TSFI-1.4, TSFI-4 | E-11 with RSN-n, E-7, E-6. |
 | FAU_GEN.1.1 c) feed manifest entries removed | TSFI-1.2, TSFI-4 | 1.2-S6 (I-15, I-16). |
@@ -653,9 +658,10 @@ The records contain no event content other than: the paths (which may include UU
 | FMT_MSA.3.2 | TSFI-2, TSFI-3 | Section 7.3 (the administrator sets the values in the file named by `config`). |
 | FMT_SMF.1.1 | TSFI-2, TSFI-3 | 2-L3 to 2-L10. |
 | FPT_FLS.1.1 configuration at start-up | TSFI-2, TSFI-3 | 2-L2, 2-L7, 3-B4 (E-2, E-4, exit 1). |
-| FPT_FLS.1.1 configuration at reload | TSFI-2 | 2-L2, 2-L7 (E-1, E-3). |
+| FPT_FLS.1.1 configuration at reload | TSFI-2 | 2-L2, 2-L7, 2-L10 (E-1, E-3, E-17). |
 | FPT_FLS.1.1 message failures | TSFI-1.1, TSFI-1.2 | 1.1-Q13, 1.1-S7, 1.2-Q6, 1.2-S9 (E-7, RSN-18, RSN-19). |
 | FPT_FLS.1.1 unexpected errors in a hook | TSFI-1.1, TSFI-1.2, TSFI-1.3, TSFI-1.4 | 1.1-Q14, 1.1-S8, 1.3-C5, 1.4-N4 (E-14, E-15). |
+| FPT_FLS.1.1 addon unloaded while running | TSFI-3 | 3-B6 (E-16). |
 
 ## 11. Notes for the Evaluator
 
@@ -670,7 +676,7 @@ The records contain no event content other than: the paths (which may include UU
 9. **Enforced proxy options.** The options of Section 6.3 are reset at every `configure` invocation, whatever the command line. Their override is recorded (I-2) and then triggers a second `configure` invocation, which performs the load.
 10. **`MispGuard initialized`** (I-5) is emitted at every successful load, including reloads; the start-up is identified by the first I-5 after a process start, or by the absence of a preceding I-1.
 11. **Two levels of fail closed.** Exceptions raised during the flow evaluation are handled inside the hooks and recorded as E-7 then E-11 with RSN-18/RSN-19. Exceptions escaping a hook (for example in the feed selection, the allowlist comparisons or the rejection itself) are handled by the `fail_closed` decorator: E-14 is recorded, then, for the `request` and `response` hooks, the flow is rejected (`403`) and E-11 is recorded with the same reasons RSN-18 / RSN-19, so a log review by `request blocked` finds these rejections too; E-14 distinguishes them from E-7 by naming the hook and the exception. For `server_connect` (connection refused) and the TCP, UDP and WebSocket hooks (message emptied or dropped), E-14 is the only record. A `403` set by the `request` hook through this path is again presented to the `response` hook (note 8).
-12. **Remaining schema gap.** The members `required_taxonomies`, `allowed_tags` and `blocked_tags` of `taxonomies_rules` are not required by the schema (`"taxonomies_rules": {}` is valid), but the code reads them unconditionally. This fails secure: every flow whose content is evaluated against that rule set is rejected with RSN-18 / RSN-19 (or, for a manifest entry, the whole manifest response with RSN-19). Members undeclared by the schema inside an instance, a feed, `allowlist`, `compartments_rules` or at the top level are accepted and ignored. A compartment referenced by an instance `compartment_id` but absent from `can_reach` reaches nothing (RSN-18).
+12. **Schema coverage.** Every member read unconditionally by the code is required by the schema, including the members `required_taxonomies`, `allowed_tags` and `blocked_tags` of `taxonomies_rules` (required since v1.5; other members are not accepted in `taxonomies_rules`). Members undeclared by the schema inside an instance, a feed, `allowlist`, `compartments_rules` or at the top level are accepted and ignored. A compartment referenced by an instance `compartment_id` but absent from `can_reach` reaches nothing (RSN-18).
 13. **Import failure.** The logging set-up runs at import; a missing `logging.yaml` in the working directory makes the import fail before any TSF code is registered (Section 8.5).
 14. **Configuration replacement.** `self.config` and the parsed feeds are assigned in two statements, and a flow reads the configuration several times during its evaluation; a reload completing during the evaluation of a flow can therefore be observed partially by that flow.
 15. **Required taxonomy semantics.** With a non-empty `allowed_tags` list, an event whose only tag of the taxonomy is not allowed is rejected with RSN-32 (not RSN-33); RSN-33 is produced when the event holds an allowed tag and also a non-allowed one. The taxonomy prefix comparison is case insensitive, but the `allowed_tags` key is looked up with the exact `required_taxonomies` string.

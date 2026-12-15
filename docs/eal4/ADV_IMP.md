@@ -28,7 +28,7 @@ The implementation representation of the TSF consists of the following files of 
 
 | File | Lines | Role |
 |-|-|-|
-| `src/mispguard.py` | 1644 | The whole TSF: the mitmproxy addon `MispGuard` and the helpers `sanitize_log_input`, `SafeFormatter`, `ForbiddenException`, `ConfigWatcher`, `fail_closed` and `MISPHTTPFlow`. All the 90 modules of ADV_TDS.md are in this file. |
+| `src/mispguard.py` | 1674 | The whole TSF: the mitmproxy addon `MispGuard` and the helpers `sanitize_log_input`, `SafeFormatter`, `ForbiddenException`, `ConfigWatcher`, `fail_closed` and `MISPHTTPFlow`. All the 90 modules of ADV_TDS.md are in this file. |
 | `src/config.schema.json` | 320 | JSON schema (declared draft-07) against which the configuration file (TSFI-2) is validated by `configure` before use. It defines the structure, the types, the required elements (including `allowlist.urls`, `allowlist.domains` and `compartments_rules.can_reach`), the identifier patterns (`^[a-z0-9_]+$`) of the instances, feeds and compartments, with `additionalProperties: false` so that no other identifier is accepted, the formats (`uri` for the allowlisted urls and the feed urls, `hostname` for the allowlisted domains and the instance hosts, `ipv4`/`ipv6` for the instance addresses), the allowed distribution levels (`"0"` to `"5"`), the `allowed_tags` map (any taxonomy name as key) and the `false` default of the optional settings. It is data interpreted by the TSF and determines which configurations are accepted (FMT_SMF.1, FMT_MSA.3, FPT_FLS.1). |
 | `src/logging.yaml` | 29 | Logging configuration loaded at import (module `logger`): handlers, levels, record format, log file path and rotation of the audit trail (FAU_GEN.1, TSFI-4). |
 
@@ -95,7 +95,7 @@ $ git checkout v1.5
    Expected values: `[TO CONFIRM: SHA-256 of the three TSF files at the tag v1.5]`.
 4. The list of the files of the TOE is obtained with `git ls-files`; it must match the classification of Section 2. Any file not listed in Section 2 must be reported to the developer.
 
-The line numbers of Section 6 are given for the current working tree of the development branch (commit `82e4603` plus the uncommitted `fail_closed` change, before the tag). They must be refreshed at the tag `v1.5` (Section 6.3) before the document is finalised.
+The line numbers of Section 6 are given for the head of the development branch `docs/cc-evaluation-v1.5`, before the tag. They must be refreshed at the tag `v1.5` (Section 6.3) before the document is finalised.
 
 ## 4. Language and Coding Conventions
 
@@ -116,7 +116,7 @@ The language is unambiguous at the level required by ADV_IMP.1: the semantics of
 
 The developer applies the following conventions, which can be verified on the source:
 
-- [TO CONFIRM: the formatter mandated by the project, if any.] The layout of `src/mispguard.py` is consistent with the Black formatter (88 columns, double quotes, trailing commas). The lines longer than 88 columns are long string literals, which Black does not split, except line 1287 (a list comprehension in `check_blocked_event_sharing_groups_uuids`), which has not been formatted.
+- Formatting and linting: the code is formatted with the Ruff formatter and checked with the Ruff linter (rules `E4`, `E7`, `E9`, `F`, `I`, `W` and the security rules `S` of `ruff.toml`; `S101`, use of `assert`, is allowed in the tests). The `lint` workflow (`.github/workflows/lint.yml`) fails on any finding or formatting difference; Ruff is pinned with its hash in `src/requirements-dev.txt`.
 - Naming: classes in `CapWords`, methods and functions in `snake_case`; the rule functions are prefixed with `check_`, the content processing functions with `process_`, the parsers with `get_..._from_message`.
 - Policy violations are signalled with `ForbiddenException` and handled by the hooks; the hooks catch every other exception and reject the flow (fail secure).
 - Records are written through the module `logger` with `%` formatted messages; untrusted values are sanitized by `SafeFormatter`.
@@ -124,11 +124,9 @@ The developer applies the following conventions, which can be verified on the so
 - The code uses only the standard library and the dependencies of Section 5; no dynamic code execution (`eval`, `exec`, `pickle`, `subprocess`) is used.
 
 Observations made while preparing this document, without effect on the TSF behaviour:
-- `re` is imported twice (lines 11 and 17) and `connection` is imported from mitmproxy but not used (line 7).
-- `check_blocked_analyst_data_sharing_groups_uuids` (lines 1475-1485) is not invoked; its calls are commented out (lines 1112-1115 and 1154-1157), as is the sharing group check of the event reports (lines 1312-1315). It is classified as SFR-non-interfering in ADV_TDS.md.
-- `reload_if_changed` opens the configuration file without a context manager (line 65).
+- `check_blocked_analyst_data_sharing_groups_uuids` (lines 1505-1515) is not invoked; its calls are commented out (lines 1141-1144 and 1183-1186), as is the sharing group check of the event reports (lines 1342-1345). It is classified as SFR-non-interfering in ADV_TDS.md.
 - In `logging.yaml`, the `watchdog` key is at the top level of the document rather than under `loggers`; `logging.config.dictConfig` ignores unknown top-level keys, so the level of the `watchdog` logger is not set by this entry [TO CONFIRM: intended configuration].
-- `config.schema.json` declares draft-07 while `configure` passes the format checker of `Draft202012Validator`; `jsonschema.validate` selects the validator class from the `$schema` of the schema and applies the given format checker. The formats used (`uri`, `hostname`, `ipv4`, `ipv6`) are standard formats; `uri` is only checked when the optional dependency of the `format` extra that implements it is installed, which is the case with `src/requirements.txt` [TO CONFIRM: that the `uri` and `hostname` checks are effective in the evaluated configuration, e.g. by a test with an invalid value].
+- `config.schema.json` declares draft-07 while `configure` passes the format checker of `Draft202012Validator`; `jsonschema.validate` selects the validator class from the `$schema` of the schema and applies the given format checker. The formats used (`uri`, `hostname`, `ipv4`, `ipv6`) are standard formats; `uri` is only checked when the optional dependency of the `format` extra that implements it is installed, which is the case with `src/requirements.txt`; both checks are effective in the evaluated configuration (test `test_schema_rejects_incomplete_config`, invalid hostname and invalid URI).
 
 ## 5. Boundary with Third-Party Code
 
@@ -151,103 +149,104 @@ The indirect dependencies (e.g. those of mitmproxy) are listed with their hashes
 - All modules are in `src/mispguard.py`; the line ranges refer to that file.
 - A range starts at the `class` or `def` line (or at the decorator) and ends at the last line of the body, including the trailing comment lines that belong to it.
 - The constructors (`__init__`) are part of the module of their class; the module `MispGuard` spans the whole class, which contains the methods listed separately.
-- The module-level imports (lines 1-20) are not a module; they identify the third-party interfaces of Section 5.
-- Line numbers at the current working tree (commit `82e4603` plus the uncommitted `fail_closed` change); to be refreshed at the tag `v1.5` (Section 6.3).
+- The module-level imports (lines 1-19) are not a module; they identify the third-party interfaces of Section 5.
+- Line numbers at the head of the development branch `docs/cc-evaluation-v1.5`; to be refreshed at the tag `v1.5` (Section 6.3).
 
 ### 6.2. Module Table
 
 | Module | Subsystem | Kind | Lines |
 |-|-|-|-|
-| `MispGuard` | SS-1 | class (constructor 118-221, `ENFORCED_PROXY_OPTIONS` 223-232 with its comment) | 117-1641 |
-| `addons` | SS-1 | module-level statement | 1644 |
-| `fail_closed` | SS-1 | function (module level, decorator; includes the inner function `wrapper`) | 70-88 |
-| `reject_after_error` | SS-1 | method of `MispGuard` | 419-436 |
-| `load` | SS-1 | method of `MispGuard` | 355-356 |
-| `server_connect` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 364) | 364-387 |
-| `request` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 449) | 449-502 |
-| `response` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 504) | 504-550 |
-| `tcp_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 389) | 389-397 |
-| `tcp_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 399) | 399-401 |
-| `udp_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 403) | 403-405 |
-| `udp_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 407) | 407-409 |
-| `websocket_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 411) | 411-413 |
-| `websocket_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 415) | 415-417 |
-| `done` | SS-1 | method of `MispGuard` | 358-362 |
-| `configure` | SS-2 | method of `MispGuard` | 258-346 |
-| `enforce_proxy_options` | SS-2 | method of `MispGuard` | 234-256 |
-| `watch_config_dir` | SS-2 | method of `MispGuard` | 348-353 |
-| `ConfigWatcher` | SS-2 | class (constructor 52-53) | 51-67 |
-| `on_modified` | SS-2 | method of `ConfigWatcher` | 55-56 |
-| `on_moved` | SS-2 | method of `ConfigWatcher` | 58-60 |
-| `reload_if_changed` | SS-2 | method of `ConfigWatcher` | 62-67 |
-| `MISPHTTPFlow` | SS-3 | class | 91-114 |
-| `get_feed` | SS-3 | method of `MispGuard` | 566-579 |
-| `enrich_feed_flow` | SS-3 | method of `MispGuard` | 581-600 |
-| `enrich_flow` | SS-3 | method of `MispGuard` | 618-694 |
-| `url_is_allowed` | SS-4 | method of `MispGuard` | 552-557 |
-| `domain_is_allowed` | SS-4 | method of `MispGuard` | 559-564 |
-| `src_instance_is_allowed` | SS-4 | method of `MispGuard` | 1529-1536 |
-| `get_src_instance_id` | SS-4 | method of `MispGuard` | 1520-1527 |
-| `get_dst_instance_id` | SS-4 | method of `MispGuard` | 1538-1545 |
-| `can_reach_compartment` | SS-4 | method of `MispGuard` | 1560-1572 |
-| `can_reach_dst_host_port` | SS-4 | method of `MispGuard` (preceded by a comment, 1547-1548) | 1549-1558 |
-| `is_allowed_endpoint` | SS-4 | method of `MispGuard` (decorator `@lru_cache` at 1574) | 1574-1580 |
-| `is_allowed_conditional_endpoint` | SS-4 | method of `MispGuard` | 1582-1603 |
-| `is_allowed_feed_endpoint` | SS-4 | method of `MispGuard` | 602-616 |
-| `process_request` | SS-5 | method of `MispGuard` | 696-766 |
-| `process_response` | SS-5 | method of `MispGuard` | 860-933 |
-| `process_feed_request` | SS-5 | method of `MispGuard` | 768-776 |
-| `process_feed_response` | SS-5 | method of `MispGuard` | 778-827 |
-| `process_feed_manifest` | SS-5 | method of `MispGuard` | 829-858 |
-| `process_event` | SS-5 | method of `MispGuard` | 952-964 |
-| `process_shadow_attributes` | SS-5 | method of `MispGuard` | 966-974 |
-| `process_galaxy_clusters` | SS-5 | method of `MispGuard` | 976-987 |
-| `process_sightings` | SS-5 | method of `MispGuard` | 989-999 |
-| `process_analyst_data` | SS-5 | method of `MispGuard` | 1001-1019 |
-| `get_rules` | SS-5 | method of `MispGuard` | 935-945 |
-| `get_feed_rules` | SS-5 | method of `MispGuard` | 947-950 |
-| `get_event_from_message` | SS-5 | method of `MispGuard` | 1605-1614 |
-| `get_feed_manifest_from_message` | SS-5 | method of `MispGuard` | 1616-1625 |
-| `get_shadow_attributes_from_message` | SS-5 | method of `MispGuard` | 1627-1633 |
-| `get_galaxy_cluster_from_message` | SS-5 | method of `MispGuard` | 1635-1641 |
-| `ForbiddenException` | SS-6 | class | 47-48 |
-| `check_event_level_rules` | SS-6 | method of `MispGuard` | 1021-1043 |
-| `check_attribute_level_rules` | SS-6 | method of `MispGuard` | 1045-1080 |
-| `check_object_level_rules` | SS-6 | method of `MispGuard` | 1082-1106 |
-| `check_analyst_data_rules` | SS-6 | method of `MispGuard` | 1108-1115 |
-| `check_analyst_relationship_rules` | SS-6 | method of `MispGuard` | 1117-1157 |
-| `check_event_required_taxonomies` | SS-6 | method of `MispGuard` | 1159-1181 |
-| `check_attribute_required_taxonomies` | SS-6 | method of `MispGuard` | 1183-1216 |
-| `check_required_taxonomy_exists` | SS-6 | method of `MispGuard` | 1218-1236 |
-| `check_required_taxonomy_tags_allowed` | SS-6 | method of `MispGuard` | 1238-1260 |
-| `check_blocked_event_tags` | SS-6 | method of `MispGuard` | 1262-1269 |
-| `check_blocked_event_distribution_levels` | SS-6 | method of `MispGuard` | 1271-1281 |
-| `check_blocked_event_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1283-1291 |
-| `check_blocked_event_report_distribution_levels` | SS-6 | method of `MispGuard` | 1293-1303 |
-| `check_blocked_event_report_rules` | SS-6 | method of `MispGuard` | 1305-1315 |
-| `check_blocked_attribute_tags` | SS-6 | method of `MispGuard` | 1317-1328 |
-| `check_blocked_attribute_distribution_levels` | SS-6 | method of `MispGuard` | 1330-1340 |
-| `check_blocked_attribute_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1342-1353 |
-| `check_blocked_attribute_types` | SS-6 | method of `MispGuard` | 1355-1364 |
-| `check_blocked_attribute_categories` | SS-6 | method of `MispGuard` | 1366-1375 |
-| `check_blocked_object_distribution_levels` | SS-6 | method of `MispGuard` | 1377-1386 |
-| `check_blocked_object_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1388-1399 |
-| `check_sharing_group_user_org_uuid` | SS-6 | method of `MispGuard` | 1401-1416 |
-| `check_event_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1418-1425 |
-| `check_object_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1427-1432 |
-| `check_attribute_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1434-1441 |
-| `check_blocked_object_types` | SS-6 | method of `MispGuard` | 1443-1449 |
-| `check_blocked_galaxy_distribution_levels` | SS-6 | method of `MispGuard` | 1451-1461 |
-| `check_blocked_analyst_data_distribution_levels` | SS-6 | method of `MispGuard` | 1463-1473 |
-| `check_blocked_analyst_data_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1475-1485 |
-| `logger` | SS-7 | module-level statements (logging.yaml load 22-24, SafeFormatter installation 39-42, logger creation 44) | 22-44 |
-| `sanitize_log_input` | SS-7 | function (module level) | 27-28 |
-| `SafeFormatter` | SS-7 | class | 31-36 |
-| `format` | SS-7 | method of `SafeFormatter` | 32-36 |
-| `forbidden` | SS-7 | method of `MispGuard` | 1487-1497 |
-| `forbidden_connection` | SS-7 | method of `MispGuard` | 438-447 |
-| `allowed` | SS-7 | method of `MispGuard` | 1499-1510 |
-| `get_source` | SS-7 | method of `MispGuard` | 1512-1518 |
+| `MispGuard` | SS-1 | class (constructor 129-232, `ENFORCED_PROXY_OPTIONS` 236-243 with its comment) | 128-1671 |
+| `addons` | SS-1 | module-level statement | 1674 |
+| `fail_closed` | SS-1 | function (module level, decorator; includes the inner function `wrapper`) | 81-99 |
+| `reject_after_error` | SS-1 | method of `MispGuard` | 448-466 |
+| `load` | SS-1 | method of `MispGuard` | 366-367 |
+| `server_connect` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 393) | 393-416 |
+| `request` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 479) | 479-532 |
+| `response` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 534) | 534-580 |
+| `tcp_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 418) | 418-426 |
+| `tcp_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 428) | 428-430 |
+| `udp_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 432) | 432-434 |
+| `udp_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 436) | 436-438 |
+| `websocket_start` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 440) | 440-442 |
+| `websocket_message` | SS-1 | method of `MispGuard` (decorator `@fail_closed` at 444) | 444-446 |
+| `done` | SS-1 | method of `MispGuard` | 369-374 |
+| `stop_proxy_if_unloaded` | SS-1 | method of `MispGuard` | 376-391 |
+| `configure` | SS-2 | method of `MispGuard` | 269-357 |
+| `enforce_proxy_options` | SS-2 | method of `MispGuard` | 245-267 |
+| `watch_config_dir` | SS-2 | method of `MispGuard` | 359-364 |
+| `ConfigWatcher` | SS-2 | class (constructor 52-53) | 50-78 |
+| `on_modified` | SS-2 | method of `ConfigWatcher` | 54-55 |
+| `on_moved` | SS-2 | method of `ConfigWatcher` | 57-59 |
+| `reload_if_changed` | SS-2 | method of `ConfigWatcher` | 61-78 |
+| `MISPHTTPFlow` | SS-3 | class | 102-125 |
+| `get_feed` | SS-3 | method of `MispGuard` | 596-609 |
+| `enrich_feed_flow` | SS-3 | method of `MispGuard` | 611-630 |
+| `enrich_flow` | SS-3 | method of `MispGuard` | 648-724 |
+| `url_is_allowed` | SS-4 | method of `MispGuard` | 582-587 |
+| `domain_is_allowed` | SS-4 | method of `MispGuard` | 589-594 |
+| `src_instance_is_allowed` | SS-4 | method of `MispGuard` | 1559-1566 |
+| `get_src_instance_id` | SS-4 | method of `MispGuard` | 1550-1557 |
+| `get_dst_instance_id` | SS-4 | method of `MispGuard` | 1568-1575 |
+| `can_reach_compartment` | SS-4 | method of `MispGuard` | 1590-1602 |
+| `can_reach_dst_host_port` | SS-4 | method of `MispGuard` (preceded by a comment, 1547-1548) | 1579-1588 |
+| `is_allowed_endpoint` | SS-4 | method of `MispGuard` (decorator `@lru_cache` at 1604) | 1604-1610 |
+| `is_allowed_conditional_endpoint` | SS-4 | method of `MispGuard` | 1612-1633 |
+| `is_allowed_feed_endpoint` | SS-4 | method of `MispGuard` | 632-646 |
+| `process_request` | SS-5 | method of `MispGuard` | 726-796 |
+| `process_response` | SS-5 | method of `MispGuard` | 889-962 |
+| `process_feed_request` | SS-5 | method of `MispGuard` | 798-806 |
+| `process_feed_response` | SS-5 | method of `MispGuard` | 808-856 |
+| `process_feed_manifest` | SS-5 | method of `MispGuard` | 858-887 |
+| `process_event` | SS-5 | method of `MispGuard` | 981-993 |
+| `process_shadow_attributes` | SS-5 | method of `MispGuard` | 995-1003 |
+| `process_galaxy_clusters` | SS-5 | method of `MispGuard` | 1005-1016 |
+| `process_sightings` | SS-5 | method of `MispGuard` | 1018-1028 |
+| `process_analyst_data` | SS-5 | method of `MispGuard` | 1030-1048 |
+| `get_rules` | SS-5 | method of `MispGuard` | 964-974 |
+| `get_feed_rules` | SS-5 | method of `MispGuard` | 976-979 |
+| `get_event_from_message` | SS-5 | method of `MispGuard` | 1635-1644 |
+| `get_feed_manifest_from_message` | SS-5 | method of `MispGuard` | 1646-1655 |
+| `get_shadow_attributes_from_message` | SS-5 | method of `MispGuard` | 1657-1663 |
+| `get_galaxy_cluster_from_message` | SS-5 | method of `MispGuard` | 1665-1671 |
+| `ForbiddenException` | SS-6 | class | 46-47 |
+| `check_event_level_rules` | SS-6 | method of `MispGuard` | 1050-1072 |
+| `check_attribute_level_rules` | SS-6 | method of `MispGuard` | 1074-1109 |
+| `check_object_level_rules` | SS-6 | method of `MispGuard` | 1111-1135 |
+| `check_analyst_data_rules` | SS-6 | method of `MispGuard` | 1137-1144 |
+| `check_analyst_relationship_rules` | SS-6 | method of `MispGuard` | 1146-1186 |
+| `check_event_required_taxonomies` | SS-6 | method of `MispGuard` | 1188-1210 |
+| `check_attribute_required_taxonomies` | SS-6 | method of `MispGuard` | 1212-1245 |
+| `check_required_taxonomy_exists` | SS-6 | method of `MispGuard` | 1247-1265 |
+| `check_required_taxonomy_tags_allowed` | SS-6 | method of `MispGuard` | 1267-1287 |
+| `check_blocked_event_tags` | SS-6 | method of `MispGuard` | 1289-1296 |
+| `check_blocked_event_distribution_levels` | SS-6 | method of `MispGuard` | 1298-1308 |
+| `check_blocked_event_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1310-1321 |
+| `check_blocked_event_report_distribution_levels` | SS-6 | method of `MispGuard` | 1323-1333 |
+| `check_blocked_event_report_rules` | SS-6 | method of `MispGuard` | 1335-1345 |
+| `check_blocked_attribute_tags` | SS-6 | method of `MispGuard` | 1347-1358 |
+| `check_blocked_attribute_distribution_levels` | SS-6 | method of `MispGuard` | 1360-1370 |
+| `check_blocked_attribute_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1372-1383 |
+| `check_blocked_attribute_types` | SS-6 | method of `MispGuard` | 1385-1394 |
+| `check_blocked_attribute_categories` | SS-6 | method of `MispGuard` | 1396-1405 |
+| `check_blocked_object_distribution_levels` | SS-6 | method of `MispGuard` | 1407-1416 |
+| `check_blocked_object_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1418-1429 |
+| `check_sharing_group_user_org_uuid` | SS-6 | method of `MispGuard` | 1431-1446 |
+| `check_event_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1448-1455 |
+| `check_object_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1457-1462 |
+| `check_attribute_sharing_groups_rules` | SS-6 | method of `MispGuard` | 1464-1471 |
+| `check_blocked_object_types` | SS-6 | method of `MispGuard` | 1473-1479 |
+| `check_blocked_galaxy_distribution_levels` | SS-6 | method of `MispGuard` | 1481-1491 |
+| `check_blocked_analyst_data_distribution_levels` | SS-6 | method of `MispGuard` | 1493-1503 |
+| `check_blocked_analyst_data_sharing_groups_uuids` | SS-6 | method of `MispGuard` | 1505-1515 |
+| `logger` | SS-7 | module-level statements (logging.yaml load 21-23, SafeFormatter installation 38-41, logger creation 43) | 21-43 |
+| `sanitize_log_input` | SS-7 | function (module level) | 26-27 |
+| `SafeFormatter` | SS-7 | class | 30-35 |
+| `format` | SS-7 | method of `SafeFormatter` | 31-35 |
+| `forbidden` | SS-7 | method of `MispGuard` | 1517-1527 |
+| `forbidden_connection` | SS-7 | method of `MispGuard` | 468-477 |
+| `allowed` | SS-7 | method of `MispGuard` | 1529-1540 |
+| `get_source` | SS-7 | method of `MispGuard` | 1542-1548 |
 
 ### 6.3. Refreshing the Line Ranges
 
@@ -283,4 +282,4 @@ ADV_IMP.1 allows the evaluator to examine a subset of the implementation represe
 | 3 | `forbidden`, `allowed`, `get_source`, `SafeFormatter`, `format`, `sanitize_log_input`, `logger` | Content and integrity of the audit records. |
 | 4 | Remaining `check_blocked_*` modules, parsers `get_*_from_message` | Simple comparisons and parsing, similar in structure to the modules of priority 2. |
 
-The evaluator should also examine `config.schema.json` together with the modules that access the configuration, to verify that every element accessed directly by the code is required by the schema or that its absence leads to a secure state (e.g. the keys of `taxonomies_rules`, which the schema does not mark as required).
+The evaluator should also examine `config.schema.json` together with the modules that access the configuration, to verify that every element accessed directly by the code is required by the schema or that its absence leads to a secure state (the keys of `taxonomies_rules` are required since v1.5).

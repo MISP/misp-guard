@@ -130,7 +130,7 @@ Hosts and addresses used as undeclared stimuli: source addresses `90.0.0.1`, `99
 | Python | 3.12.3 (local run); CI matrix Python 3.12 and 3.13 (`.github/workflows/test.yml`) |
 | mitmproxy | 12.1.1 (locked in `src/requirements.txt`) |
 | Other TOE dependencies | As locked with hashes in `src/requirements.txt` (generated with `pip-compile --generate-hashes` from `src/requirements.in`), e.g. `jsonschema` 4.24.0, `watchdog` 6.0.0 |
-| Test tools | `pytest` 8.4.1, `pytest-asyncio` 1.0.0 (asyncio mode `STRICT`). They are **not** part of `src/requirements.txt` and are installed separately. |
+| Test tools | `pytest` 8.4.1, `pytest-asyncio` 1.0.0 (asyncio mode `STRICT`), `pytest-cov` 7.1.0, `coverage` 7.18.0, locked with hashes, together with the TOE dependencies, in `src/requirements-dev.txt` (generated from `src/requirements-dev.in`). |
 | Working directory | `src/` of the repository: `mispguard.py` reads `logging.yaml` and `config.schema.json` from the working directory at import and configure time, and the tests open `./test/...` relative paths. |
 
 Procedure (from a clean checkout of the evaluated revision, the installation of AGD_PRE.md with the test tools added):
@@ -138,14 +138,14 @@ Procedure (from a clean checkout of the evaluated revision, the installation of 
 ```
 $ cd /home/user/misp-guard/src
 $ python3.12 -m venv .venv
-$ .venv/bin/pip install -r requirements.txt      # pip verifies every locked hash
-$ .venv/bin/pip install pytest pytest-asyncio
+$ .venv/bin/pip install -r requirements-dev.txt  # pip verifies every locked hash
 $ .venv/bin/python -m pytest -v -p no:cacheprovider
+$ .venv/bin/python -m pytest -p no:cacheprovider --cov   # coverage, see src/.coveragerc
 ```
 
 `-p no:cacheprovider` prevents pytest from writing its cache into the source tree; it does not alter the tests. The test run also writes the audit records to `src/logs/misp-guard.log` through the file handler of `logging.yaml`.
 
-The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: it installs `pytest pytest-asyncio`, then `pip install -r requirements.txt`, then runs `pytest` from `src/`. [TO CONFIRM: the CI results for the commit tagged `v1.5`, in particular on Python 3.13, for which no local run was performed for this document.]
+The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: the jobs `tests (3.12)` and `tests (3.13)` install `src/requirements-dev.txt` and run `pytest -v` from `src/`; the job `coverage` runs the suite with `pytest --cov` on Python 3.12 and fails when the line coverage of `src/mispguard.py` is below the threshold of `src/.coveragerc` (85 %). The three checks are required by the repository rules ([ALC.md](ALC.md) Section 1.5). [TO CONFIRM: the CI results for the commit tagged `v1.5`, in particular on Python 3.13, for which no local run was performed for this document.]
 
 ### 2.4. Ordering Dependencies
 
@@ -200,7 +200,7 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-20 | `test_websocket_flow_is_blocked` | 1 | 1.4, 4 | WebSocket flows are recorded and their messages dropped. | `twebsocketflow()`; `websocket_start`, `websocket_message`. | `RB[WebSocket]` present; last WebSocket message `dropped`. |
 | T-21 | `test_unexpected_hook_error_rejects_the_flow` | 2 | 1.1, 1.2, 4 | An exception escaping the `request` or `response` hook rejects the flow instead of letting mitmproxy forward it (`fail_closed`). | Fault injection: `mg.get_feed` replaced by a function raising `KeyError("urls")`; `tflow.tflow(resp=True)` passed to `request` (case `request`) or `response` (case `response`). | `unexpected error in the <hook> hook, rejecting: KeyError('urls')`; `request blocked: [GET]/path - unexpected error, rejecting <hook>`; `403`. |
 | T-22 | `test_unexpected_server_connect_error_refuses_the_connection` | 1 | 1.3, 4 | An exception escaping `server_connect` refuses the upstream connection. | Fault injection: `mg.config = {}` after load; `server_connect` for `instance1-comp1.com:443`. | `unexpected error in the server_connect hook` (substring); `data.server.error == "connection not allowed."`. |
-| T-23 | `test_schema_rejects_incomplete_config` | 4 | 2, 3, 4 | The schema requires the keys the TSF relies on and rejects identifiers and host names that do not match their format. | Copy of the test configuration with: `allowlist.urls` removed; `compartments_rules.can_reach` removed; instance `instance_1_1` renamed `Instance-1`; `"not a domain!"` added to `allowlist.domains`. | `SystemExit` raised in each case; the record contains respectively `'urls' is a required property`, `'can_reach' is a required property`, `'Instance-1' does not match any of the regexes`, `is not a 'hostname'`. |
+| T-23 | `test_schema_rejects_incomplete_config` | 7 | 2, 3, 4 | The schema requires the keys the TSF relies on and rejects identifiers, host names and URLs that do not match their format. | Copy of the test configuration with: `allowlist.urls` removed; `compartments_rules.can_reach` removed; instance `instance_1_1` renamed `Instance-1`; `"not a domain!"` added to `allowlist.domains`; `"not a uri"` added to `allowlist.urls`; `taxonomies_rules.blocked_tags` removed from `instance_1_1`; `taxonomies_rules.allowed_tags` removed from the first feed. | `SystemExit` raised in each case; the record contains respectively `'urls' is a required property`, `'can_reach' is a required property`, `'Instance-1' does not match any of the regexes`, `is not a 'hostname'`, `is not a 'uri'`, `'blocked_tags' is a required property`, `'allowed_tags' is a required property`. |
 | T-24 | `test_flow_checks_do_not_keep_flows_in_memory` | 1 | — | The flow based checks are not memoised (a cache keyed by the flow would retain flows and bodies). | Static inspection of `MispGuard.can_reach_compartment` and `can_reach_dst_host_port`. | Neither has a `cache_info` attribute (not wrapped by `lru_cache`). |
 | T-25 | `test_feed_manifest_blocked_events_are_removed` | 1 | 1.2, 4 | Manifest entries matching a block rule are removed; the rewritten body is consistent. | `[GET]feed1.com/doc/misp/feed-osint/manifest.json`, response `test_feed_manifest.json` (3 events, one tagged `tlp:red`), source 10.0.0.1. | `200`; `received feed request - [GET]/doc/misp/feed-osint/manifest.json`; `` event 1cc7...a002 removed from the `feed_1` feed manifest - event has blocked tag: tlp:red ``; `` 1 of 3 events removed from the `feed_1` feed manifest ``; `Content-Length` equals the new body length; remaining keys `...a001`, `...a003`. |
 | T-26 | `test_feed_manifest_non_blocked_events_are_untouched` | 1 | 1.2 | A manifest without blocked entries is forwarded unmodified. | `[GET]feed2.com/feeds/misp/manifest.json`, the fixture manifest without the `tlp:red` entry. | `200`; no `` removed from the `feed_2` feed manifest `` record; body equal to the original manifest. |
@@ -237,10 +237,11 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-57 | `test_schema_validation_error_does_not_log_schema` | 1 | 2, 3, 4 | Schema violation is logged with its location only, and terminates. | Copy of the test configuration with `instances.instance_1_1.port = "not a port"`. | `SystemExit` raised; `failed to load config file: invalid configuration: 'not a port' is not of type 'integer' (at: instances/instance_1_1/port)`; neither `$schema` nor `description` in the log. |
 | T-58 | `test_allowed_flow_is_logged_with_source` | 1 | 4 | Allowed request and response are recorded with their source. | feed_1 event `test_feed_event_non-blocked.json` from 10.0.0.1. | `200`; `request allowed: [GET]<path> - source: 10.0.0.1 (instance_1_1)`; `response allowed: [GET]<path> - source: 10.0.0.1 (instance_1_1)`. |
 | T-59 | `test_blocked_flow_is_logged_with_source` | 1 | 4 | Blocked flow recorded with its source and not as allowed. | feed_1 event `test_feed_event_blocked_attribute_type.json` from 10.0.0.1. | `403`; `RB[GET]<path> - attribute with a blocked type: email - source: 10.0.0.1 (instance_1_1)`; no `response allowed` record. |
-| T-60 | `test_shutdown_is_logged` | 1 | 4 | Shutdown recorded. | `MispGuard().done()`. | `MispGuard shutting down`. |
-| T-61 | `test_config_reload` | 1 | 2, 4 | Reload of a modified configuration; invalid modification rejected while the previous one stays enforced; the directory of the file is watched. | Configure from a temporary copy; set `feeds.feed_1.allow_caching` to `true` and call `config_watcher.reload_if_changed(path)`; then write `{"instances": {}}` and call it again. | `mg.watched_dir` is the temporary directory; `allow_caching` is `false`, then `true`; after the invalid write `failed to reload config file, keeping the previous configuration`, `allow_caching` still `true` and `instance_1_1` still in `instances_host_mapping`. |
+| T-60 | `test_shutdown_is_logged` | 1 | 3, 4 | Shutdown recorded; a normal exit does not trigger the unload protection. | `done()` in a mitmproxy test context whose `should_exit` is set. | `MispGuard shutting down`; no `MispGuard unloaded while mitmproxy is running` record. |
+| T-61 | `test_config_reload` | 1 | 2, 4 | Reload of a modified configuration; invalid modification rejected while the previous one stays enforced; the directory of the file is watched. | Configure from a temporary copy; set `feeds.feed_1.allow_caching` to `true` and call `config_watcher.reload_if_changed(path)`; then write `{"instances": {}}` and call it again; then delete the file and call it again. | `mg.watched_dir` is the temporary directory; `allow_caching` is `false`, then `true`; after the invalid write `failed to reload config file, keeping the previous configuration`, `allow_caching` still `true` and `instance_1_1` still in `instances_host_mapping`; after the deletion no exception, `failed to read config file <path>, keeping the previous configuration` and `allow_caching` still `true`. |
+| T-62 | `test_unloading_the_addon_stops_mitmproxy` | 2 | 3, 4 | When mitmproxy unloads the addon without exiting (modified `mispguard.py`), the addon stops mitmproxy; not when mitmproxy is exiting. | `stop_proxy_if_unloaded()` in a mitmproxy test context, `master.shutdown` replaced by a recorder; `should_exit` not set, then set. | Not set: `shutdown` called once and record `MispGuard unloaded while mitmproxy is running`; set: no call, no record. |
 
-Total: 61 test functions, 183 test cases.
+Total: 62 test functions, 188 test cases.
 
 ### 3.3. Data Driven Scenario Families
 
@@ -276,36 +277,36 @@ These observations do not invalidate any result; they qualify the coverage claim
 | O-04 | `pull_analyst_note_non-blocked` requests `/analyst_data/index/Opinion/...` with a note fixture. The content is evaluated (the TSF selects the rule by the message content), but the compliant `Note` endpoint itself is only exercised by the blocked scenario. The scenario name `pull_galaxy_blocked_distribution_evel` contains a typographical error. | Minor; see R-02. |
 | O-05 | The allowed scenarios (empty `expected_logs`) assert only the status code. A rejection at the `request` stage also produces `403`, so the status code alone does demonstrate that the flow was not rejected; but the `request allowed` / `response allowed` records are only asserted on a feed flow (T-58). | Allowed records of instance flows not asserted; see R-15. |
 | O-06 | The test logs are captured with `caplog`, whose handler does not use the `SafeFormatter` installed by the TSF on the handlers of `logging.yaml`. | No test can currently observe the control character removal; see G-22 and R-16. |
-| O-07 | No code coverage tool is part of the test environment (`pytest-cov` is not installed and not used in CI). [TO CONFIRM: the line coverage figure of the suite on the evaluated revision, if one is to be claimed.] | No quantitative coverage figure is given in this document. |
+| O-07 | Resolved: `pytest-cov` is part of the locked test tools and the `coverage` job of the continuous integration enforces a minimum line coverage of 85 %. On 2026-12-15 the suite covers 89.5 % of the lines of `src/mispguard.py` (832 statements, 87 not executed). Branch coverage is not measured. | Line coverage is a complement to, not a substitute for, the coverage analysis of Section 5. |
 
 ## 4. Actual Results (ATE_FUN.1)
 
 | Item | Value |
 |-|-|
 | Date of execution | 2026-12-15 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `82e4603` with the uncommitted changes to `src/mispguard.py` (`fail_closed`), `src/config.schema.json` and `src/test/test_misp_guard.py` present in the working tree at the time of the run [TO CONFIRM: commit identifier of these changes, and re-run on the commit tagged `v1.5` before release] |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `8512cfa` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v1.5` before release] |
 | Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), mitmproxy 12.1.1 |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
-| Collected | 183 test cases (61 test functions) |
-| Passed | 183 |
+| Collected | 188 test cases (62 test functions) |
+| Passed | 188 |
 | Failed / errors / skipped | 0 / 0 / 0 |
 | Warnings | 3 `DeprecationWarning` from third party packages (`pyasn1` `tagMap`/`typeMap`; `passlib` use of the `crypt` module), unrelated to the TSF |
-| Duration | 2.84 s |
+| Duration | 2.03 s |
 
 Summary line of the run:
 
 ```
-======================= 183 passed, 3 warnings in 2.84s ========================
+======================= 188 passed, 3 warnings in 2.03s ========================
 ```
 
 Actual results per test:
 
 | Tests | Cases | Expected | Actual |
 |-|-|-|-|
-| T-01 to T-49 | 64 | As in Section 3.2 | All PASSED |
+| T-01 to T-49 | 67 | As in Section 3.2 | All PASSED |
 | T-50 `test_rules_pull` | 39 | As in Appendix A.1 | All PASSED |
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
-| T-52 to T-61 | 12 | As in Section 3.2 | All PASSED |
+| T-52 to T-62 | 14 | As in Section 3.2 | All PASSED |
 
 Since every assertion holds, the actual result of each test case is identical to its expected result. The complete verbose output of the run (one line per test case) is retained as evidence with the evaluation deliverables [TO CONFIRM: location of the archived output, e.g. ATE evidence file of the EAL 4 set]. The run on the CI matrix (Python 3.12 and 3.13) is recorded by the GitHub Actions workflow `test` [TO CONFIRM: run identifiers].
 
@@ -327,9 +328,9 @@ For each TSFI, the parameters, actions, results and error messages described in 
 | TSFI-1.2 Feed HTTP flows | T-21, T-25 to T-48, T-58, T-59 | 27 | 20 | 1 | 6 |
 | TSFI-1.3 Upstream connections | T-22, T-49 | 7 | 3 | 0 | 4 |
 | TSFI-1.4 Non-HTTP traffic | T-18 to T-20 | 8 | 4 | 2 | 2 |
-| TSFI-2 Configuration file | T-23, T-55 to T-57, T-61 | 14 | 5 | 4 | 5 |
-| TSFI-3 Start-up | T-23, T-55 to T-57, every test through `load_mispguard()` | 8 | 3 | 3 | 2 |
-| TSFI-4 Audit records | all | 31 | 19 | 3 | 9 |
+| TSFI-2 Configuration file | T-23, T-55 to T-57, T-61 | 15 | 6 | 4 | 5 |
+| TSFI-3 Start-up | T-23, T-55 to T-57, T-60, T-62, every test through `load_mispguard()` | 9 | 4 | 3 | 2 |
+| TSFI-4 Audit records | all | 33 | 21 | 3 | 9 |
 
 The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, but **not every TSFI is fully tested**: the requirement of ATE_COV.2 that all TSFIs be completely tested is not yet met, the remaining gaps are listed in Section 5.9 and the tests to close them in Section 7.
 
@@ -492,7 +493,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 2 | Schema violation rejected at start-up, logged as `invalid configuration: <message> (at: <path>)` without the schema | T-57 | Covered |
 | 3 | Missing required element rejected at start-up (`allowlist.urls`, `compartments_rules.can_reach`; `{}`) | T-23 (`SystemExit` and message asserted); T-56 (`{}`, O-01) | Covered |
 | 4 | Non JSON file rejected at start-up (`failed to load config file: <error>` from the generic branch) | — | Gap G-18 |
-| 5 | Other schema constraints: identifier pattern of the instances (`additionalProperties: false`) and `hostname` format of `allowlist.domains` are tested; the identifier pattern of feeds and of `can_reach`, the `uri` format of `allowlist.urls` and feed urls, the feed `type` enumeration, `allowlist.domains` required and the required rule set keys are not | T-23 (2 of the constraints), T-57 (port type) | Partial (G-18) |
+| 5 | Other schema constraints: identifier pattern of the instances (`additionalProperties: false`), `hostname` format of `allowlist.domains`, `uri` format of `allowlist.urls` and the required members of `taxonomies_rules` are tested; the identifier pattern of feeds and of `can_reach`, the `uri` format of the feed urls, the feed `type` enumeration, `allowlist.domains` required and the other required rule set keys are not | T-23 (5 of the constraints), T-57 (port type) | Partial (G-18) |
 | 6 | Instance and feed lookup tables built (`instances_host_mapping`, parsed feeds) | Implicitly by every flow test; T-61 asserts `instance_1_1` in the mapping | Covered |
 | 7 | Modified file reloaded | T-61 (via `reload_if_changed` called directly) | Covered |
 | 8 | Invalid modification rejected, previous configuration kept: `failed to reload config file, keeping the previous configuration: <error>` | T-61 (schema violation only) | Partial |
@@ -502,6 +503,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 12 | Watcher events `on_modified` / `on_moved` (editor rename) and the watched directory changing when the path changes | T-61 asserts only `watched_dir` | Partial |
 | 13 | Changing the `config` option at run time re-runs `configure` | — | Gap G-19 |
 | 14 | `allow_caching` setting change takes effect | T-61 | Partial (state asserted, flow behaviour after reload not exercised) |
+| 15 | File unreadable after a change notification: `failed to read config file <file>, keeping the previous configuration: <error>`, previous configuration kept, no exception in the watcher thread | T-61 | Covered |
 
 **TSFI-3**
 
@@ -515,6 +517,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 6 | Missing `config.schema.json` or `logging.yaml` | — | Gap G-20 |
 | 7 | Command line of the real `mitmdump -s mispguard.py --set config=...` | — (unit tests only) | Gap G-21 |
 | 8 | `MispGuard initialized` produced after a successful load | Every flow test | Covered |
+| 9 | Addon unloaded while mitmproxy runs (modified `mispguard.py`): mitmproxy stopped | T-62 (unit level, `shutdown` recorded); verified manually with mitmdump 12.1.1 by appending a syntax error to the running script (connections refused afterwards) | Covered |
 
 ### 5.8. TSFI-4 Audit Records
 
@@ -550,7 +553,9 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 28 | `unexpected error in the <hook> hook, rejecting: <repr>` | T-21 (full record for `request` and `response`), T-22 (prefix for `server_connect`) | Covered |
 | 31 | `request blocked: [METHOD]PATH - unexpected error, rejecting request` / `... rejecting response` | T-21 (fail_closed path, both hooks; source suffix not asserted) | Covered |
 | 29 | `failed to reject after an error in <hook>: <repr>` (failure of the fail-secure action itself) | — | Gap G-26 |
-| 30 | `invalid configuration: <message> (at: <path>)` for the required keys, identifier pattern and host name format | T-23 | Covered |
+| 30 | `invalid configuration: <message> (at: <path>)` for the required keys, identifier pattern, host name and URI formats | T-23 | Covered |
+| 32 | `MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic` | T-62 (and its absence at a normal exit, T-60) | Covered |
+| 33 | `failed to read config file <file>, keeping the previous configuration: <error>` | T-61 | Covered |
 
 ### 5.9. Coverage Gaps
 
@@ -606,7 +611,8 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | Inner catch of the processing converting an error into a rejection (`unexpected error, rejecting request/response`) | — | Gap (G-11) |
 | `server_connect` decisions | T-49 (feed host only) | Partial (G-16) |
 | `tcp_*`, `udp_*`, `websocket_*` | T-19, T-20 | Covered |
-| `done` stops the watcher and records the shutdown | T-60; the fixture calls `done()` after every test | Covered |
+| `done` stops the watcher and records the shutdown | T-60 | Covered |
+| `stop_proxy_if_unloaded`: mitmproxy stopped when the addon is unloaded while running, not at a normal exit (interaction with the mitmproxy master) | T-62, T-60 | Covered |
 
 ### 6.3. SS-2 Configuration Manager
 
@@ -618,7 +624,7 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `configure`: exits at start-up on a failure | T-57; T-55, T-56 (O-01) | Partial |
 | `enforce_proxy_options` (interaction with SS-1: an option change triggers a new `configure`) | T-18 | Partial (G-17) |
 | `watch_config_dir` schedules the directory of the file | T-61 | Covered |
-| `ConfigWatcher.reload_if_changed`: path match, checksum comparison, `configure(True)` | T-61 | Partial (G-19: unchanged checksum, unrelated path) |
+| `ConfigWatcher.reload_if_changed`: path match, read error handled, checksum comparison, `configure(True)` | T-61 | Partial (G-19: unchanged checksum, unrelated path) |
 | `ConfigWatcher.on_modified` / `on_moved` (interaction with the watchdog observer thread) | — | Gap (G-19) |
 
 ### 6.4. SS-3 Flow Classification
@@ -736,7 +742,7 @@ The following unit tests, written in the style of `src/test/test_misp_guard.py` 
 | R-15 | G-16, O-05 | `test_server_connect` (parametrized) and `test_allowed_instance_flow_is_logged` | `server_connect` for `instance1-comp1.com:443`, `instance1-comp1.com:4444`, `snort-org-site.s3.amazonaws.com:8080`, `unknown.example:443`; an allowed `/events/view` pull. | `error is None`, `connection not allowed.` with `destination port 4444 for host instance1-comp1.com is not allowed`, `error is None`, `connection not allowed.`; `request allowed` and `response allowed` records with the source. |
 | R-16 | G-22, O-06 | `test_log_records_are_sanitized` | Format, with the TSF's `SafeFormatter`, records whose arguments and message contain `\r\n`, `\t`, `\x00`, `\x1b` and `\x7f`; and a flow whose path contains an encoded newline, formatted through the handler of `logging.yaml`. | No control character in the formatted records; a forged `request allowed` line cannot be produced. |
 | R-17 | G-17 | `test_all_enforced_options_are_reverted` (parametrized) | `options.update` of `websocket=True`, `udp_hosts=[...]`, `ignore_hosts=[...]`, `allow_hosts=[...]` after load. | Each option back to its enforced value with its `mitmproxy option <name> set to ...` record. |
-| R-18 | G-18 | Extend `test_schema_rejects_incomplete_config` | Non JSON file; feed identifier and `can_reach` key with upper case letters; `can_reach` value not matching the pattern; `allowlist.urls` entry that is not a URI; feed `type: "csv"`; `allowlist.domains` removed; instance without `blocked_object_types`. | `SystemExit(1)`; `failed to load config file: ...` with the location of the error. |
+| R-18 | G-18 | Extend `test_schema_rejects_incomplete_config` | Non JSON file; feed identifier and `can_reach` key with upper case letters; `can_reach` value not matching the pattern; feed `type: "csv"`; `allowlist.domains` removed; instance without `blocked_object_types`. | `SystemExit(1)`; `failed to load config file: ...` with the location of the error. |
 | R-19 | G-19, G-23 | `test_config_reload_edge_cases` and `test_config_watcher_events` | Reload with non JSON content; deletion of the file; unchanged content; `on_modified` and `on_moved` events built with watchdog event objects; a feed cache request before and after enabling `allow_caching`. | Previous configuration kept with `failed to reload ...` / `config file <file> not found, keeping the previous configuration`; no reload for the unchanged content; `<file> modified, reloading addon...`, `configuration loaded` and `MispGuard initialized` records; cache request `403` then `200`. |
 | R-20 | G-20 | `test_missing_schema_file` | Run `configure` from a working directory without `config.schema.json`. | `SystemExit(1)`; `failed to load config file: ...`. |
 | R-21 | G-24 | `test_blocked_unknown_source_record` | Assert the full record of T-14 and of T-19. | `... - source: 90.0.0.1` (no instance identifier); `... non HTTP traffic not allowed - source: <ip>`. |
@@ -744,7 +750,7 @@ The following unit tests, written in the style of `src/test/test_misp_guard.py` 
 | R-23 | Partial rows | Strengthen existing assertions | T-12, T-07 and all rejections: assert body `Forbidden` and `Content-Type: text/plain`; instance flow letter case scenarios (`TLP:RED`, `PASSPORT-NUMBER`, `Person` object, upper case sharing group UUID). | `403` with the expected reasons; `HEAD` passthrough record at DEBUG level. |
 | R-24 | G-26 | `test_unexpected_non_http_hook_error_drops_the_content` (parametrized) and `test_reject_after_error_failure_is_logged` | Fault injection in `forbidden_connection` for `tcp_start`/`udp_start`/`websocket_start`; a `tcp_message`, `udp_message` and `websocket_message` call on a flow whose last message raises on access; `reject_after_error` called with data on which the action fails. | `unexpected error in the <hook> hook, rejecting: ...`; content `b""` / message dropped; `failed to reject after an error in <hook>: ...`, no exception escaping. |
 
-Adding `pytest-cov` to the test tools and publishing the branch coverage of `src/mispguard.py` would give the evaluator an objective measure of the residual untested code (O-07).
+The line coverage is measured and enforced (O-07); measuring the branch coverage (`branch = true` in `src/.coveragerc`) would give the evaluator a finer measure of the residual untested code.
 
 ### 7.2. Process
 

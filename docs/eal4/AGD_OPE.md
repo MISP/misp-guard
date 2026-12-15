@@ -30,6 +30,13 @@ Edit the configuration file in place. The change is applied automatically; check
 
 Apply changes outside the periods of synchronization when possible: a flow evaluated while the configuration is being reloaded may be evaluated partly with the previous and partly with the new configuration ([ADV_ARC.md](ADV_ARC.md) Section 3). For a change that restricts the rules, restart MISP Guard instead, so that no flow is evaluated with the previous rules after the change.
 
+If the configuration file cannot be read when a change is notified (e.g. while it is being replaced), `failed to read config file <file>, keeping the previous configuration` is recorded; write the file again to apply it.
+
+
+### 3.1. Upgrading MISP Guard
+
+Stop MISP Guard before replacing `mispguard.py` (e.g. with `git pull` or `git checkout`), then verify the delivery and start it again. mitmproxy reloads a modified script while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`) so that no flow is forwarded while the TSF is not loaded. Until it is restarted, the MISP instances cannot synchronize.
+
 ## 4. Reviewing the Logs (OE.AUDIT)
 
 The log file is a text file that can be reviewed with standard tools, for example:

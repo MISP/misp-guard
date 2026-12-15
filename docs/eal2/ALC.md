@@ -12,7 +12,7 @@
 - The TOE is developed in the Git repository https://github.com/MISP/misp-guard. Every change is a commit, and changes are integrated through pull requests in the `main` branch.
 - Each release is uniquely identified by a signed annotated tag (`vX.Y` or `vX.Y.Z`) and the corresponding commit. The TOE of this evaluation is identified by the tag `v1.5`.
 - The version of the evaluation documents and the TOE version they cover are stated in their header, and the document is part of the tagged revision.
-- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.12 and 3.13, with the dependency versions of `src/requirements.txt`.
+- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.12 and 3.13, with the dependencies and test tools locked in `src/requirements-dev.txt`, and a coverage job that fails when the line coverage of `src/mispguard.py` is below 85 %. The repository rules require reviewed pull requests and signed commits.
 
 ## 2. Configuration Management Scope (ALC_CMS.2)
 

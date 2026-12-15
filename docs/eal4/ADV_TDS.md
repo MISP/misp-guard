@@ -367,7 +367,7 @@ mitmproxy invokes the `request` and `response` hooks through the `fail_closed` w
 
 | Subsystem | Modules |
 |-|-|
-| **SS-1 Interception** | `MispGuard`, `addons`, `fail_closed`, `reject_after_error`, `load`, `server_connect`, `request`, `response`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `done` |
+| **SS-1 Interception** | `MispGuard`, `addons`, `fail_closed`, `reject_after_error`, `load`, `server_connect`, `request`, `response`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `done`, `stop_proxy_if_unloaded` |
 | **SS-2 Configuration Manager** | `configure`, `enforce_proxy_options`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `reload_if_changed` |
 | **SS-3 Flow Classification** | `MISPHTTPFlow`, `get_feed`, `enrich_feed_flow`, `enrich_flow` |
 | **SS-4 Authorization** | `url_is_allowed`, `domain_is_allowed`, `src_instance_is_allowed`, `get_src_instance_id`, `get_dst_instance_id`, `can_reach_compartment`, `can_reach_dst_host_port`, `is_allowed_endpoint`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` |
@@ -375,7 +375,7 @@ mitmproxy invokes the `request` and `response` hooks through the `fail_closed` w
 | **SS-6 Rule Engine** | `ForbiddenException`, `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules`, `check_analyst_data_rules`, `check_analyst_relationship_rules`, `check_event_required_taxonomies`, `check_attribute_required_taxonomies`, `check_required_taxonomy_exists`, `check_required_taxonomy_tags_allowed`, `check_blocked_event_tags`, `check_blocked_event_distribution_levels`, `check_blocked_event_sharing_groups_uuids`, `check_blocked_event_report_distribution_levels`, `check_blocked_event_report_rules`, `check_blocked_attribute_tags`, `check_blocked_attribute_distribution_levels`, `check_blocked_attribute_sharing_groups_uuids`, `check_blocked_attribute_types`, `check_blocked_attribute_categories`, `check_blocked_object_distribution_levels`, `check_blocked_object_sharing_groups_uuids`, `check_sharing_group_user_org_uuid`, `check_event_sharing_groups_rules`, `check_object_sharing_groups_rules`, `check_attribute_sharing_groups_rules`, `check_blocked_object_types`, `check_blocked_galaxy_distribution_levels`, `check_blocked_analyst_data_distribution_levels`, `check_blocked_analyst_data_sharing_groups_uuids` |
 | **SS-7 Audit** | `logger`, `sanitize_log_input`, `SafeFormatter`, `format`, `forbidden`, `forbidden_connection`, `allowed`, `get_source` |
 
-Total: 15 + 7 + 4 + 10 + 16 + 30 + 8 = **90 modules**.
+Total: 16 + 7 + 4 + 10 + 16 + 30 + 8 = **91 modules**.
 
 The data tables initialised by the constructor of `MispGuard` are not modules; they are used as follows: `allowed_endpoints` (20 entries, R4) by `is_allowed_endpoint`; `conditional_endpoints` (4 entries, R4) by `is_allowed_conditional_endpoint`; `misp_feed_endpoints` (4 entries, R2) by `enrich_feed_flow`; the class attribute `ENFORCED_PROXY_OPTIONS` by `enforce_proxy_options`. The entries of the tables are listed in ADV_FSP.md.
 
@@ -540,12 +540,12 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 
 | | |
 |-|-|
-| **Purpose** | mitmproxy `done` hook invoked at shutdown. |
-| **Category** | SFR-enforcing (FAU_GEN.1, shutdown record). |
+| **Purpose** | mitmproxy `done` hook, invoked at shutdown and when mitmproxy unloads the addon (e.g. when the script file is modified). |
+| **Category** | SFR-enforcing (FAU_GEN.1, shutdown record; FPT_FLS.1, through `stop_proxy_if_unloaded`). |
 | **Interface** | `done()`. Returns `None`. Raises: none. |
-| **Interactions** | Calls `self.observer.stop()` and `self.observer.join()` (watchdog). Called by mitmproxy. |
+| **Interactions** | Calls `self.observer.stop()` and `self.observer.join()` (watchdog), then `stop_proxy_if_unloaded`. Called by mitmproxy. |
 
-**SFR-related behaviour.** Writes the INFO record `MispGuard shutting down`, then stops the configuration file watcher and waits for its thread.
+**SFR-related behaviour.** Writes the INFO record `MispGuard shutting down`, stops the configuration file watcher and waits for its thread, then calls `stop_proxy_if_unloaded`.
 
 #### 6.1.14. `fail_closed`
 
@@ -565,16 +565,27 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 | **Purpose** | Fail-secure action applied by `fail_closed` after an unexpected error in a hook. |
 | **Category** | SFR-enforcing (FPT_FLS.1, FDP_IFF.1.5). |
 | **Interface** | `reject_after_error(hook: str, data)`; `hook`: name of the hook; `data`: the hook argument (server connection hook data, HTTP flow, TCP or UDP flow). Returns `None`. Raises: none (every `Exception` raised while applying the action is caught and recorded). |
-| **Interactions** | Calls `http.Response.make` (mitmproxy). Writes through `logger`. Called by `fail_closed`. |
+| **Interactions** | Calls `http.Response.make` (mitmproxy) and `forbidden`. Writes through `logger`. Called by `fail_closed`. |
 
 **SFR-related behaviour.** According to `hook`:
 - `server_connect`: `data.server.error = "connection not allowed."` (connection refused);
-- `request` or `response`: sets the `mispguard_blocked` metadata flag and replaces `data.response` with a `403` response with body `Forbidden` and `Content-Type: text/plain`, as `forbidden` does (the `request blocked` record is not written; the `unexpected error in the ... hook` record written by `fail_closed` takes its place);
+- `request` or `response`: sets the `mispguard_blocked` metadata flag, replaces `data.response` with a `403` response with body `Forbidden` and `Content-Type: text/plain`, and calls `forbidden` with the reason `unexpected error, rejecting <hook>` (record `request blocked: [<method>]<path> - unexpected error, rejecting <hook> - source: <source>`);
 - `tcp_message` or `udp_message`: empties the content of the last message;
 - `websocket_message`: drops the last message;
 - `tcp_start`, `udp_start`, `websocket_start`: no action (the content of these flows is dropped by the message hooks).
 
 If applying the action raises an `Exception`, the ERROR record `failed to reject after an error in <hook>: <repr of the exception>` is written and the exception is not propagated.
+
+#### 6.1.16. `stop_proxy_if_unloaded`
+
+| | |
+|-|-|
+| **Purpose** | Stops mitmproxy when the addon is unloaded while mitmproxy keeps running. |
+| **Category** | SFR-enforcing (FPT_FLS.1, FDP_IFC.1: no flow is forwarded without the TSF). |
+| **Interface** | `stop_proxy_if_unloaded()`. Returns `None`. Raises: none. |
+| **Interactions** | Reads `ctx.master.should_exit`; calls `ctx.master.shutdown()` (mitmproxy). Writes through `logger`. Called by `done`. |
+
+**SFR-related behaviour.** mitmproxy calls `done` both at shutdown and when it unloads the addon to reload a modified `mispguard.py`; if the modified file fails to load, mitmproxy would keep forwarding every flow without the addon. If mitmproxy is not exiting (`should_exit` not set), the ERROR record `MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic` is written and mitmproxy is shut down: the proxy stops accepting connections. Every modification of `mispguard.py` while MISP Guard runs, valid or not, therefore stops the proxy until it is restarted. Without a mitmproxy context (`ctx.master` undefined), no action.
 
 ### 6.2. SS-2 Configuration Manager
 
@@ -659,10 +670,10 @@ Creation and deletion events are not handled (`on_created`, `on_deleted` are not
 |-|-|
 | **Purpose** | Triggers a reload when the configuration file content has changed. |
 | **Category** | SFR-enforcing (FMT_SMF.1, reload of the configuration upon modification; FAU_GEN.1). |
-| **Interface** | `reload_if_changed(path: str)`. Returns `None`. Raises: `OSError` if the configuration file cannot be opened at that moment (raised in the watchdog thread) [TO CONFIRM: handling by watchdog of an exception raised in a handler]. |
+| **Interface** | `reload_if_changed(path: str)`. Returns `None`. Raises: none (an `OSError` while reading the file is caught: watchdog 6.0.0 does not catch the exceptions of a handler, which would end its dispatching thread and stop the later reloads). |
 | **Interactions** | Reads `ctx.options.config`, the configuration file and `self.addon.config_checksum`; calls `self.addon.configure(True)`. Called by `on_modified` and `on_moved`. |
 
-**SFR-related behaviour.** If the absolute `path` equals the absolute path of the configuration file and the Python `hash` of the current file content differs from `config_checksum`, write the INFO record `<file> modified, reloading addon...` and call `configure(True)`. Events on other files of the directory, or that do not change the content, are ignored. The configuration is validated by `configure` before use.
+**SFR-related behaviour.** If the absolute `path` equals the absolute path of the configuration file, the file is read; if it cannot be read (`OSError`, e.g. the file is replaced or removed at that moment), the ERROR record `failed to read config file <file>, keeping the previous configuration: <error>` is written and the previous configuration stays in force. Otherwise, if the Python `hash` of the current file content differs from `config_checksum`, write the INFO record `<file> modified, reloading addon...` and call `configure(True)`. Events on other files of the directory, or that do not change the content, are ignored. The configuration is validated by `configure` before use.
 
 ### 6.3. SS-3 Flow Classification
 
@@ -1090,7 +1101,7 @@ flowchart TD
 Common properties of the `check_*` modules:
 - they take the rule set (or a part of it) and an entity as parameters, return `None` (or `True` for some taxonomy checks) when the entity complies, and raise `ForbiddenException(<reason>)` on the first match; the reasons are listed in ADV_FSP.md;
 - the comparisons of tags, attribute types and categories, object names and sharing group UUIDs are case-insensitive; the distribution levels are compared as strings (`str(distribution)`) with the configured levels `"0"` to `"5"`; the `X-UserOrgUUID` comparison is an exact string comparison;
-- the rule set keys `taxonomies_rules`, `blocked_distribution_levels`, `blocked_sharing_groups_uuids`, `blocked_attribute_types`, `blocked_attribute_categories`, `blocked_object_types` are accessed directly (required by `config.schema.json`); the keys of `taxonomies_rules` (`required_taxonomies`, `allowed_tags`, `blocked_tags`) are also accessed directly but are not marked as required by `config.schema.json`: a configuration without them is accepted, and every flow evaluated against R5 is then rejected as an unexpected error (fail secure) [TO CONFIRM: whether the schema should require them];
+- the rule set keys `taxonomies_rules`, `blocked_distribution_levels`, `blocked_sharing_groups_uuids`, `blocked_attribute_types`, `blocked_attribute_categories`, `blocked_object_types` are accessed directly (required by `config.schema.json`); the keys of `taxonomies_rules` (`required_taxonomies`, `allowed_tags`, `blocked_tags`) are also accessed directly and are required by `config.schema.json`;
 - an entity lacking a property that is accessed directly (`type`, `category` of an attribute, `name`, `Attribute` of an object, `related_object_type` of a relationship, `GalaxyCluster.distribution`, the `SharingGroupOrg` and `SharingGroupServer` lists of a sharing group checked against `X-UserOrgUUID`, `name` of a tag) raises `KeyError`, which leads to the rejection of the flow as an unexpected error (FPT_FLS.1).
 
 #### 6.6.2. `ForbiddenException`
@@ -1493,7 +1504,7 @@ The TSFIs are specified in ADV_FSP.md. "Entry" designates the modules invoked di
 | **TSFI-1.4** Non-HTTP traffic | `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `configure` | `enforce_proxy_options`, `forbidden_connection`, `get_source`, `MispGuard` (`ENFORCED_PROXY_OPTIONS`), `fail_closed`, `reject_after_error` |
 | **TSFI-2** Configuration file | `configure`, `on_modified`, `on_moved` | `reload_if_changed`, `ConfigWatcher`, `watch_config_dir`; the configuration is consumed by the SS-1, SS-3, SS-4 and SS-5 modules |
 | **TSFI-3** Start-up | `addons`, `load`, `configure`, `logger` | `MispGuard`, `enforce_proxy_options`, `watch_config_dir`, `SafeFormatter` |
-| **TSFI-4** Audit records | (output interface) | `logger`, `SafeFormatter`, `format`, `sanitize_log_input`, `forbidden`, `forbidden_connection`, `allowed`, `get_source`; records are also written directly by `fail_closed`, `reject_after_error`, `configure`, `enforce_proxy_options`, `reload_if_changed`, `done`, `server_connect`, `request`, `response`, `url_is_allowed`, `domain_is_allowed`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint`, `process_request`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `check_sharing_group_user_org_uuid` |
+| **TSFI-4** Audit records | (output interface) | `logger`, `SafeFormatter`, `format`, `sanitize_log_input`, `forbidden`, `forbidden_connection`, `allowed`, `get_source`; records are also written directly by `fail_closed`, `reject_after_error`, `configure`, `enforce_proxy_options`, `reload_if_changed`, `done`, `stop_proxy_if_unloaded`, `server_connect`, `request`, `response`, `url_is_allowed`, `domain_is_allowed`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint`, `process_request`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `check_sharing_group_user_org_uuid` |
 
 ## 8. Mapping of SFRs to Subsystems and Modules
 
@@ -1514,12 +1525,12 @@ The SFRs are defined in ST.md Section 6.
 | **FDP_IFF.1.5** explicit deny | SS-1, SS-2, SS-5, SS-7 | `server_connect` (upstream connections), `process_feed_response` (feed status), `get_event_from_message`, `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message`, `request`, `response` (unparsable or unevaluable messages), `enforce_proxy_options`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message` (non HTTP traffic), `forbidden`, `fail_closed`, `reject_after_error` (any message whose evaluation fails unexpectedly) |
 | **FMT_MSA.3** | SS-1, SS-2, SS-4 | `MispGuard` (initial state), `configure`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` (settings default to `false`) |
 | **FMT_SMF.1** | SS-2 | `configure`, `reload_if_changed` |
-| **FPT_FLS.1** | SS-1, SS-2, SS-5 | `configure` (start-up and reload failures), `request`, `response` (exception handling), `fail_closed`, `reject_after_error` (exceptions escaping the hooks), message parsers of SS-5 |
+| **FPT_FLS.1** | SS-1, SS-2, SS-5 | `configure` (start-up and reload failures), `request`, `response` (exception handling), `fail_closed`, `reject_after_error` (exceptions escaping the hooks), `stop_proxy_if_unloaded` (addon unloaded), `reload_if_changed` (unreadable file), message parsers of SS-5 |
 
 ## 9. Summary of the Module Categorisation
 
 | Category | Count | Modules |
 |-|-|-|
-| SFR-enforcing | 76 | All modules not listed below. |
+| SFR-enforcing | 77 | All modules not listed below. |
 | SFR-supporting | 13 | `addons`, `load`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `MISPHTTPFlow`, `process_feed_request`, `process_sightings`, `ForbiddenException`, `sanitize_log_input`, `SafeFormatter`, `format` |
 | SFR-non-interfering | 1 | `check_blocked_analyst_data_sharing_groups_uuids` |

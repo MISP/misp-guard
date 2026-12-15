@@ -138,11 +138,11 @@ The configuration is a JSON document validated against `config.schema.json` befo
 | `feeds.<id>` | Declared feeds. Optional. Each holds `type` (`misp`), `url`, `allow_caching`, and the rule set. |
 | Rule set | `taxonomies_rules.required_taxonomies`, `taxonomies_rules.allowed_tags`, `taxonomies_rules.blocked_tags`, `blocked_distribution_levels`, `blocked_sharing_groups_uuids`, `blocked_attribute_types`, `blocked_attribute_categories`, `blocked_object_types`. |
 
-The identifiers of instances, feeds and compartments are lower case alphanumeric strings with underscores; a configuration with another identifier is rejected. The keys `allowlist.urls`, `allowlist.domains` and `compartments_rules.can_reach` are required, even when empty. A source or destination is recognised by its IP address or host name as declared in `ip` and `host`.
+The identifiers of instances, feeds and compartments are lower case alphanumeric strings with underscores; a configuration with another identifier is rejected. The keys `allowlist.urls`, `allowlist.domains`, `compartments_rules.can_reach` and the three members of `taxonomies_rules` are required, even when empty. A source or destination is recognised by its IP address or host name as declared in `ip` and `host`.
 
 ### 6.2. Loading and Reloading
 - At start-up, a missing or invalid configuration (not JSON, not valid against the schema) is logged and MISP Guard terminates. A schema violation is logged as `invalid configuration: <message> (at: <path of the invalid value>)`, without the schema.
-- The directory of the configuration file is watched. When the content of the file changes, the new configuration is validated and fully parsed before it replaces the one in use. If it is missing or invalid, the error is logged and the last valid configuration remains enforced.
+- The directory of the configuration file is watched. When the content of the file changes, the new configuration is validated and fully parsed before it replaces the one in use. If it is missing, unreadable or invalid, the error is logged and the last valid configuration remains enforced.
 - Each successful load logs `configuration loaded` followed by the complete loaded configuration, so the configuration in force at any time, and the changes between two loads, can be reconstructed from the audit records. The identity of the person who modified the file is not recorded by the TOE; it is a matter of the operating system (OE.ACCESS).
 
 ### 6.3. Start-up Options (TSFI-3)
@@ -154,7 +154,7 @@ The identifiers of instances, feeds and compartments are lower case alphanumeric
 | `--certs *=<file>` | Certificate and private key presented to the MISP instances (environment, OE.TLS). |
 | `-p <port>` | Listening port of the proxy (environment). |
 
-The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation ([AGD_PRE.md](AGD_PRE.md)). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS). The mitmproxy options `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` are overridden by the TOE ([ADV_ARC.md](ADV_ARC.md) Section 4); each override is recorded as `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`.
+The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation ([AGD_PRE.md](AGD_PRE.md)). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS). The mitmproxy options `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` are overridden by the TOE ([ADV_ARC.md](ADV_ARC.md) Section 4); each override is recorded as `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`. mitmproxy reloads `mispguard.py` when the file is modified while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`), so that no flow is forwarded without the addon if the modified file fails to load ([AGD_OPE.md](AGD_OPE.md) Section 3.1).
 
 ## 7. Errors (TSFI-1, TSFI-2)
 
@@ -177,7 +177,7 @@ Every rejection results in a `403 Forbidden` response and in an audit record `re
 
 An upstream connection refused by the connection check is logged as `destination port <port> for host <host> is not allowed` when the host is a declared instance, and fails with the error `connection not allowed.`.
 
-Configuration errors are described in Section 6.2: `failed to load config file: <error>`, `failed to load config file, use: --set config=config.json`, `failed to reload config file, keeping the previous configuration: <error>`, `config file <file> not found, keeping the previous configuration`.
+Configuration errors are described in Section 6.2: `failed to load config file: <error>`, `failed to load config file, use: --set config=config.json`, `failed to reload config file, keeping the previous configuration: <error>`, `config file <file> not found, keeping the previous configuration`, `failed to read config file <file>, keeping the previous configuration: <error>`.
 
 ## 8. Audit Records (TSFI-4)
 

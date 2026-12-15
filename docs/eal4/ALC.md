@@ -13,7 +13,7 @@ This document describes the life-cycle of MISP Guard: configuration management (
 ## 1. Configuration Management Capabilities (ALC_CMC.4)
 
 ### 1.1. Configuration Management System
-The configuration management (CM) system is Git, with the repository https://github.com/MISP/misp-guard hosted on GitHub as the reference repository. GitHub also provides the pull requests (change review records), the continuous integration (GitHub Actions) and the private security advisories used for flaw remediation (Section 7).
+The configuration management (CM) system is Git, with the repository https://github.com/MISP/misp-guard hosted on GitHub as the reference repository. GitHub also provides the pull requests (change review records), the continuous integration (GitHub Actions) and the code scanning (CodeQL). Security flaws are tracked in the internal issue tracker of CIRCL (Section 7).
 
 ### 1.2. Unique Identification
 - **TOE**: each release is identified by a signed annotated tag `vX.Y` or `vX.Y.Z` and the commit it points to. The evaluated TOE is MISP Guard v1.5, tag `v1.5` ([TO CONFIRM: commit of tag `v1.5`]).
@@ -38,17 +38,29 @@ A change is accepted in `main` only when:
 A release is accepted when, in addition, the test evidence is regenerated on the release commit and the tag is signed.
 
 ### 1.5. Authorisation of Changes and Automation
-Write access to the repository is limited to the maintainers of the MISP project; [TO CONFIRM: list of the accounts with write access and the procedure to grant and revoke it]. Every account with write access must use two-factor authentication ([TO CONFIRM: enforced at the level of the `MISP` organisation]).
+Write access to the repository is limited to the maintainers of the MISP project; [TO CONFIRM: list of the accounts with write access and the procedure to grant and revoke it]. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
 
-**State at the date of this document and required settings**:
+**Repository rules**: the ruleset `test-pass` of the repository is active on all the branches and enforces:
+
+| Control | Rule |
+|-|-|
+| No deletion of a branch, no force push | `deletion`, `non_fast_forward` |
+| Changes through pull requests, with at least one approving review, approval of the code owners, and resolution of the review threads | `pull_request` |
+| Signed commits | `required_signatures` |
+| No CodeQL alert of severity error, nor security alert of severity high or higher | `code_scanning` |
+| No code quality finding of severity error | `code_quality` |
+| The tests on every supported Python version, the coverage of the TSF and the lint checks pass | `required_status_checks` with the checks `tests (3.12)`, `tests (3.13)` and `coverage` of `.github/workflows/test.yml` and `ruff` of `.github/workflows/lint.yml` (to be added to the ruleset once the checks have run on GitHub) |
+
+The coverage check fails when the line coverage of `src/mispguard.py` by the test suite is below the threshold of `src/.coveragerc` (85 %; 89.5 % on 2026-12-15).
+
+**Remaining settings**:
 
 | Control | State on 2026-12-15 | Required before the evaluation |
 |-|-|-|
-| Protection of `main` against direct pushes and force pushes | **Not enabled** (no branch protection rule nor ruleset) | Branch protection or ruleset on `main`: pull request required, no force push, no deletion. |
-| Approval by a maintainer other than the author | **Not enforced**; pull requests are commonly merged by their author | At least one approving review, dismissal of stale approvals, approval of the last push by someone other than its author. |
-| Required status checks | **Not enforced** | The test workflow required to pass before merging. |
-| Signed commits | Not required | Recommended; signed tags are required for releases (Section 3). |
-| Protection of release tags | Not enabled | Tag ruleset restricting the creation and the deletion of `v*` tags to the release managers. |
+| Required status checks | The checks exist in the workflows; the rule is to be added to `test-pass` | `required_status_checks` rule with `tests (3.12)`, `tests (3.13)`, `coverage` and `ruff`. |
+| Code owners | The ruleset requires the approval of the code owners, but the repository has no `CODEOWNERS` file, so the approval of any maintainer other than the author satisfies the rule | A `CODEOWNERS` file assigning `src/`, `.github/` and `docs/eal4/` to the maintainers responsible for the TSF and the evidence. |
+| Approval of the last push | Not required (`require_last_push_approval: false`), so an author can push after the approval | Require the approval of the last push, and dismiss stale approvals on push. |
+| Protection of release tags | Not enabled (the ruleset targets branches) | Tag ruleset restricting the creation, update and deletion of `v*` tags to the release managers. |
 
 The automated measures (branch rules, required reviews and checks) ensure that only reviewed and tested changes reach `main`; the CM records of Section 1.6 show that they were applied.
 
@@ -69,7 +81,10 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 | CI-5 | Direct dependencies | `src/requirements.in` | Part of the TOE |
 | CI-6 | Locked dependencies with hashes | `src/requirements.txt` | Part of the TOE, development tool input |
 | CI-7 | Tests and fixtures | `src/test/` | Evaluation evidence (ATE) |
-| CI-8 | Continuous integration | `.github/workflows/test.yml` | Development tool configuration |
+| CI-8 | Continuous integration | `.github/workflows/test.yml`, `.github/workflows/lint.yml` | Development tool configuration |
+| CI-21 | Test tools, locked with hashes | `src/requirements-dev.in`, `src/requirements-dev.txt` | Development tool configuration |
+| CI-22 | Coverage configuration | `src/.coveragerc` | Development tool configuration |
+| CI-23 | Formatter and linter configuration | `ruff.toml` | Development tool configuration |
 | CI-9 | Installation guidance | `README.md` | Guidance |
 | CI-10 | Preparative procedures | `docs/eal4/AGD_PRE.md` | Guidance, evaluation evidence |
 | CI-11 | Operational guidance | `docs/eal4/AGD_OPE.md` | Guidance, evaluation evidence |
@@ -79,7 +94,7 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 | CI-15 | Test evidence | `docs/eal4/ATE.md` | Evaluation evidence |
 | CI-16 | Vulnerability analysis input | `docs/eal4/AVA.md` | Evaluation evidence |
 | CI-17 | Security flaw reporting policy | `SECURITY.md` | Flaw remediation |
-| CI-18 | Security flaw reports | Private GitHub security advisories of the repository (Section 7) | Security flaw reports |
+| CI-18 | Security flaw reports | Internal issue tracker of CIRCL (Section 7) | Security flaw reports |
 | CI-19 | Figures | `docs/img/` | Evaluation evidence |
 | CI-20 | License | `LICENSE.md` | Part of the TOE |
 
@@ -96,7 +111,7 @@ The development tools are identified in Section 6.
   $ git tag -v v1.5
   $ git checkout v1.5
   ```
-  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. [TO CONFIRM: the key used to sign the release tags, and where users obtain its fingerprint independently of the repository (e.g. the CIRCL website).]
+  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. [TO CONFIRM: where users obtain this fingerprint independently of the repository (e.g. the CIRCL website).]
 - The dependencies are delivered by the Python Package Index; their integrity is verified by `pip` against the hashes of `src/requirements.txt`, which is itself part of the verified tag.
 - Container images published by other projects are not part of the delivery of the TOE.
 
@@ -107,9 +122,9 @@ The development environment consists of the workstations of the developers, the 
 | Measure | Description |
 |-|-|
 | Physical | Development is performed at the premises of CIRCL and from the workstations of the developers. [TO CONFIRM: physical access control of the premises; protection of the workstations (full disk encryption, screen lock).] |
-| Procedural | Changes only through reviewed pull requests (Section 1); release tags only by the release managers; the release key is kept [TO CONFIRM: on a hardware token / offline] and only used to sign the tags. |
+| Procedural | Changes only through reviewed pull requests (Section 1); release tags only by the release managers; the release key is kept in the GnuPG keyring of the release manager's workstation and only used to sign the tags. Moving it to a hardware token (smartcard) is recommended, so that the private key cannot be copied from the workstation. |
 | Personnel | Write access is granted to maintainers of the MISP project employed by or contracted with CIRCL [TO CONFIRM: personnel screening and confidentiality agreements]. Access is revoked when a person leaves the project. |
-| Logical | Two-factor authentication on GitHub accounts with write access [TO CONFIRM: enforced]; branch and tag protection (Section 1.5); the continuous integration has no secret and only reads the repository. |
+| Logical | Two-factor authentication enforced for the members of the `MISP` GitHub organisation; signed commits, reviewed pull requests and required checks (Section 1.5); the continuous integration has no secret and only reads the repository (`permissions: contents: read`). |
 | Third party code | Dependencies only installed from the locked hashes; dependency updates reviewed as changes of CI-5/CI-6. |
 | Flaw reports | Confidential handling of unpublished vulnerabilities (Section 7). |
 
@@ -141,9 +156,12 @@ The model is adequate for the TOE because each change, whatever its origin, pass
 | pip-tools (`pip-compile`) | 7.7.0 | Generation of `src/requirements.txt` | Command recorded in the header of `src/requirements.txt`. |
 | pip | as provided with Python 3.12 | Installation of the dependencies, hash verification | Hash checking mode, enabled by the hashes of the lock file. |
 | pytest, pytest-asyncio | 8.4.1, 1.0.0 | Execution of the tests | [ATE.md](ATE.md). |
+| pytest-cov, coverage | 7.1.0, 7.18.0 | Measurement and enforcement of the test coverage | `src/.coveragerc`. |
+| Ruff | 0.17.7 | Formatting and static checks (`ruff format`, `ruff check`) | `ruff.toml`; Ruff documentation. |
+| CodeQL | as provided by GitHub code scanning | Static analysis of the code, required by the repository rules | GitHub documentation. |
 | Git, GnuPG | [TO CONFIRM: versions in use] | Configuration management, tag signature | |
 
-The TSF is written in Python without generated code. Coding conventions: [TO CONFIRM: PEP 8 formatting (e.g. `black`) and the linters used]. The test tools (pytest, pytest-asyncio) are not pinned in a lock file; [TO CONFIRM: pin them in a development requirements file with hashes].
+The TSF is written in Python without generated code. Coding conventions: the code is formatted with the Ruff formatter (PEP 8 compatible) and checked with the Ruff linter, with the rules of `ruff.toml`: `E4`, `E7`, `E9` (pycodestyle errors), `F` (pyflakes), `I` (import order), `W` (warnings) and `S` (flake8-bandit security checks; `S101`, `assert`, allowed in the tests). The `lint` workflow fails on any finding or formatting difference ([ADV_IMP.md](ADV_IMP.md) Section 4.2). The test tools are pinned, with the runtime dependencies, in `src/requirements-dev.txt` (generated from `src/requirements-dev.in`, with hashes); the continuous integration installs that file.
 
 ## 7. Flaw Remediation (ALC_FLR.2)
 
@@ -151,9 +169,9 @@ The TSF is written in Python without generated code. Coding conventions: [TO CON
 The users report security flaws as described in `SECURITY.md`: to CIRCL, encrypted with the published key, not through public issues. `SECURITY.md` is part of the delivered TOE and is referenced by the guidance.
 
 ### 7.2. Handling of the Reports
-1. **Registration**: every report is acknowledged to the reporter and registered as a private security advisory of the repository [TO CONFIRM: GitHub private security advisories are used], which records its description, its status and its history. Reports received by e-mail are registered the same way.
+1. **Registration**: every report is acknowledged to the reporter and registered in the internal issue tracker of CIRCL, which records its description, its status, the corrective action and its history, and restricts access to the persons handling it. [TO CONFIRM: name of the tracker and the retention of its records.]
 2. **Analysis**: the maintainers reproduce the flaw, assess its impact on the security functions of the ST, and determine the affected releases.
-3. **Correction**: the correction is developed in the private fork of the advisory, reviewed and tested according to Section 1.4, and released as a new signed release. CIRCL usually fixes confirmed security vulnerabilities in less than 48 hours, followed by a release within the following days (`SECURITY.md`).
+3. **Correction**: the correction is developed without disclosing the flaw before the release (e.g. in a private fork or a GitHub private security advisory), reviewed and tested according to Section 1.4, and released as a new signed release. CIRCL usually fixes confirmed security vulnerabilities in less than 48 hours, followed by a release within the following days (`SECURITY.md`).
 4. **CVE**: a CVE is requested for every flaw with a suspected security impact, even minor.
 5. **Publication**: the advisory is published with the release, describing the flaw, the affected and fixed releases, the corrective action for the users (upgrade, configuration change, workaround), and the credit to the reporter if they wish to be acknowledged.
 6. **Closure**: the advisory is closed when the release is published; the record is kept.
@@ -167,10 +185,9 @@ The users are informed of the corrective actions through the published security 
 
 | Item | Section |
 |-|-|
-| Branch protection or ruleset on `main` (pull requests, approval by another maintainer, required tests), protection of the `v*` tags. | 1.5 |
-| Two-factor authentication enforced for the accounts with write access, list of these accounts. | 1.5, 4 |
+| `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`), `CODEOWNERS` file, approval of the last push, protection of the `v*` tags. | 1.5 |
+| List of the accounts with write access and the procedure to grant and revoke it. | 1.5 |
 | Backup of the repository and of the review records. | 1.6 |
-| Commit of the tag `v1.5` and confirmation of the release key and its independent publication. | 1.2, 3 |
-| Development security measures (physical, personnel, release key storage). | 4 |
-| Coding conventions and pinned test tools. | 6 |
-| Use of private security advisories for the tracking of the flaws, and communication channel for the users. | 7 |
+| Commit of the tag `v1.5` and independent publication of the release key fingerprint. | 1.2, 3 |
+| Development security measures (physical, personnel); release key on a hardware token (recommended). | 4 |
+| Name and record retention of the flaw tracker, communication channel for the users. | 7 |

@@ -22,7 +22,7 @@ The installation and setup instructions are in the `README.md` file of the repos
    $ . .venv/bin/activate
    $ pip install -r requirements.txt
    ```
-3. **Create a dedicated, non privileged user** to run MISP Guard. Only this user can write `src/logs/`. The configuration file, `config.schema.json` and `logging.yaml` are only writable by the administrators and readable by the MISP Guard user.
+3. **Create a dedicated, non privileged user** to run MISP Guard. Only this user can write `src/logs/`. The configuration file, `mispguard.py`, `config.schema.json`, `logging.yaml` and the virtual environment are only writable by the administrators and readable by the MISP Guard user.
 4. **Generate the interception certificate and key** (OE.TLS), store them in a file readable only by the MISP Guard user, and configure each MISP instance to trust that certificate for its synchronization only, not in a system wide trust store.
 5. **Configure the log retention**: set `handlers.file.backupCount` in `logging.yaml` to at least `1825` (five years with the default daily rotation). Forward the logs to a protected log management system if the local storage cannot guarantee their retention (OE.AUDIT).
 6. **Write the configuration** from `config.json.dist`: declare every instance with its `ip`, `host`, `port` and `compartment_id`, the compartments rules, the rule set of each instance and feed, and keep the allowlists empty unless strictly needed. Keep `allow_sightings`, `allow_sync_auth_key_refresh` and `allow_caching` disabled unless the residual risks of [ADV_FSP.md](ADV_FSP.md) are accepted.

@@ -38,7 +38,7 @@ A change is accepted in `main` only when:
 A release is accepted when, in addition, the test evidence is regenerated on the release candidate and archived under `docs/eal4/evidence/<version>/` ([ATE.md](ATE.md) Section 4), and the tag is signed.
 
 ### 1.5. Authorisation of Changes and Automation
-Write access to the repository is limited to the maintainers of the MISP project and is only granted through a team of the `MISP` GitHub organisation: the project lead at CIRCL approves every addition to and removal from the team, the membership is reviewed yearly, and a member's access is removed when they leave the project. The list of the accounts with write access at the date of the evaluation is provided to the evaluation facility. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
+Write access to the repository is limited to the maintainers of the MISP project and is only granted through the team `misp-guard-maintainers` of the `MISP` GitHub organisation, which is also the code owner of the repository (`.github/CODEOWNERS`): the project lead at CIRCL approves every addition to and removal from the team, the membership is reviewed yearly, and a member's access is removed when they leave the project. The list of the accounts with write access at the date of the evaluation is provided to the evaluation facility. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
 
 **Repository rules**: the ruleset `test-pass` of the repository is active on all the branches and enforces:
 
@@ -58,7 +58,8 @@ The coverage check fails when the line coverage of `src/mispguard.py` by the tes
 | Control | State on 2026-12-15 | Required before the evaluation |
 |-|-|-|
 | Required status checks | The checks exist in the workflows; the rule is to be added to `test-pass` | `required_status_checks` rule with `tests (3.12)`, `tests (3.13)`, `coverage` and `ruff`. |
-| Code owners | The ruleset requires the approval of the code owners, but the repository has no `CODEOWNERS` file, so the approval of any maintainer other than the author satisfies the rule | A `CODEOWNERS` file assigning `src/`, `.github/` and `docs/eal4/` to the maintainers responsible for the TSF and the evidence. |
+| Code owners | `.github/CODEOWNERS` assigns every file, and explicitly the TSF, its configuration, the CI and quality gates, the EAL 4 evidence and `SECURITY.md`, to the team `misp-guard-maintainers`; the team does not exist yet, so GitHub ignores the entries | Team `misp-guard-maintainers` created with write access to the repository and at least two members. |
+| Access through the team | The 7 collaborators of the repository have the admin role; no team has access to the repository | Write access only through `misp-guard-maintainers`; admin role limited to the persons administering the repository settings. |
 | Approval of the last push | Not required (`require_last_push_approval: false`), so an author can push after the approval | Require the approval of the last push, and dismiss stale approvals on push. |
 | Protection of release tags | Not enabled (the ruleset targets branches) | Tag ruleset restricting the creation, update and deletion of `v*` tags to the release managers. |
 
@@ -85,6 +86,7 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 | CI-21 | Test tools, locked with hashes | `src/requirements-dev.in`, `src/requirements-dev.txt` | Development tool configuration |
 | CI-22 | Coverage configuration | `src/.coveragerc` | Development tool configuration |
 | CI-23 | Formatter and linter configuration | `ruff.toml` | Development tool configuration |
+| CI-24 | Code owners | `.github/CODEOWNERS` | Development tool configuration |
 | CI-9 | Installation guidance | `README.md` | Guidance |
 | CI-10 | Preparative procedures | `docs/eal4/AGD_PRE.md` | Guidance, evaluation evidence |
 | CI-11 | Operational guidance | `docs/eal4/AGD_OPE.md` | Guidance, evaluation evidence |
@@ -185,8 +187,8 @@ The users are informed of the corrective actions through the security advisories
 
 | Item | Section |
 |-|-|
-| `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`), `CODEOWNERS` file, approval of the last push, protection of the `v*` tags. | 1.5 |
-| Write access through the `MISP` organisation team only (GitHub lists one direct collaborator on 2026-12-15), list of its members for the ITSEF. | 1.5 |
+| `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`) and scope limited to the default branch, approval of the last push, protection of the `v*` tags, CodeQL default setup (required by the `code_scanning` rule). | 1.5 |
+| Team `misp-guard-maintainers` (write access, at least two members, code owner); write access only through it, admin role limited; list of its members for the ITSEF. | 1.5 |
 | Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
 | Commit of the tag `v1.5`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
 | Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

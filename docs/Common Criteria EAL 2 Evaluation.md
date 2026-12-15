@@ -123,7 +123,7 @@ The TOE was evaluated in the following configuration. Other versions of the depe
 | watchdog | 6.0.0 | Configuration file monitoring (environment) |
 | Operating system | Linux | Host of the TOE (environment) |
 
-The `src/requirements.txt` file of the repository pins the direct dependencies to the versions of the evaluated configuration. Their own dependencies are not pinned; they are resolved by `pip` at installation time (Section 11.1).
+The direct dependencies are pinned to the versions of the evaluated configuration in `src/requirements.in`. The `src/requirements.txt` file, generated from it with `pip-compile`, locks every dependency, including the indirect ones, to an exact version with the SHA-256 hashes of its distribution files; `pip` verifies the hashes at installation (Section 11.1).
 
 ### 3.2. TOE Overview and Usage
 
@@ -165,7 +165,8 @@ The user group requirements that motivated MISP Guard are listed below, together
 | `src/config.schema.json` | JSON schema the configuration is validated against. |
 | `src/logging.yaml` | Default logging configuration. |
 | `src/config.json.dist` | Sample configuration. |
-| `src/requirements.txt` | List of the dependencies, pinned to the evaluated versions. |
+| `src/requirements.in` | Direct dependencies, pinned to the evaluated versions. |
+| `src/requirements.txt` | All the dependencies, locked with their hashes, generated from `src/requirements.in`. |
 | `README.md`, `docs/` | Guidance and evaluation documents. |
 
 **Logical boundary**: the TSF comprise the flow control, fail secure, audit generation and configuration management functions described in Section 8.
@@ -357,7 +358,7 @@ The operations completed in the security functional requirements are shown as fo
 
 **FDP_IFF.1.4** The TSF shall explicitly authorise an information flow based on the following rules: **[a request whose url is in the allowlisted urls, or whose host is in the allowlisted domains, is forwarded without the evaluation of R3 to R5, and its response is forwarded without the evaluation of R5, provided that R1 holds]**.
 
-**FDP_IFF.1.5** The TSF shall explicitly deny an information flow based on the following rules: **[the connection to an upstream host that is not a declared instance at its declared port, a declared feed host and port, or an allowlisted domain; a feed response with a successful status code other than 200; any message that is required to be evaluated against R5 and cannot be parsed or evaluated]**.
+**FDP_IFF.1.5** The TSF shall explicitly deny an information flow based on the following rules: **[the connection to an upstream host that is not a declared instance at its declared port, a declared feed host and port, or an allowlisted domain; a feed response with a successful status code other than 200; any message that is required to be evaluated against R5 and cannot be parsed or evaluated; any traffic that is not HTTP]**.
 
 #### 6.2.4. FMT_MSA.3 Static attribute initialisation
 
@@ -415,7 +416,7 @@ The security assurance requirements are those of the EAL 2 package of CC:2022, l
 | SFR | Implementation |
 |-|-|
 | **FAU_GEN.1** | The Python logging library, configured from `logging.yaml`, writes INFO and higher records to a daily rotated file. The records have the format `date time - logger - level - message`. The start-up (`MispGuard initialized`) and shutdown (`MispGuard shutting down`) are logged by the `configure` and `done` hooks. Every configuration load logs `configuration loaded` followed by the content of the loaded configuration, every failed load or reload logs the error. Every allowed flow is logged by `allowed()` (`request allowed` / `response allowed`) and every rejected flow by `forbidden()` (`request blocked`), both with the method, path and source returned by `get_source()`. The removal of a manifest entry is logged by `process_feed_manifest()`. Control characters are removed from every record (`SafeFormatter`) to prevent log injection. The records are listed in Section 8.8. |
-| **FDP_IFC.1, FDP_IFF.1** | Every upstream connection is checked by the `server_connect` hook (FDP_IFF.1.5). Every request and response is processed by the `request` and `response` hooks. A flow targeting a declared feed is classified by `get_feed()` and `enrich_feed_flow()`, checked by `is_allowed_feed_endpoint()` (R1, R2) and its response filtered by `process_feed_response()` and `process_feed_manifest()` (R5, FDP_IFF.1.3). Other flows are first checked against the allowlists (`url_is_allowed()`, `domain_is_allowed()`, `src_instance_is_allowed()`, FDP_IFF.1.4), then classified by `enrich_flow()`, which resolves the source and destination instances (R1), checked by `can_reach_compartment()`, `can_reach_dst_host_port()` (R3), `is_allowed_endpoint()` and `is_allowed_conditional_endpoint()` (R4), and their content evaluated by `process_request()` and `process_response()` with the `check_*` rule functions (R5). A rejected flow is replaced by a `403 Forbidden` response. |
+| **FDP_IFC.1, FDP_IFF.1** | Every upstream connection is checked by the `server_connect` hook (FDP_IFF.1.5). The mitmproxy options that would relay non HTTP traffic are enforced by `enforce_proxy_options()`, and the TCP, UDP and WebSocket hooks record and drop any such flow (FDP_IFF.1.5). Every request and response is processed by the `request` and `response` hooks. A flow targeting a declared feed is classified by `get_feed()` and `enrich_feed_flow()`, checked by `is_allowed_feed_endpoint()` (R1, R2) and its response filtered by `process_feed_response()` and `process_feed_manifest()` (R5, FDP_IFF.1.3). Other flows are first checked against the allowlists (`url_is_allowed()`, `domain_is_allowed()`, `src_instance_is_allowed()`, FDP_IFF.1.4), then classified by `enrich_flow()`, which resolves the source and destination instances (R1), checked by `can_reach_compartment()`, `can_reach_dst_host_port()` (R3), `is_allowed_endpoint()` and `is_allowed_conditional_endpoint()` (R4), and their content evaluated by `process_request()` and `process_response()` with the `check_*` rule functions (R5). A rejected flow is replaced by a `403 Forbidden` response. |
 | **FMT_MSA.3** | The optional settings are read with a `false` default value, the instances, feeds and compartments relationships only exist when declared, the sample configuration `config.json.dist` holds empty rules and allowlists. |
 | **FMT_SMF.1** | The configuration file passed with `--set config=` is validated against `config.schema.json` and parsed by `configure()`. Its directory is watched by `ConfigWatcher`, a modification of its content triggers a reload. |
 | **FPT_FLS.1** | `configure()` exits at start-up when the configuration is missing or invalid, and keeps the previous configuration when a reload fails, the new configuration only replaces the one in use once fully validated and parsed. The `request` and `response` hooks catch every exception raised while evaluating a flow and reject it. The message parsers (`get_event_from_message()` and similar) reject empty, non JSON and structurally unexpected bodies. |
@@ -568,7 +569,7 @@ The identifiers of instances and compartments are lower case alphanumeric string
 | `--certs *=<file>` | Certificate and private key presented to the MISP instances (environment, OE.TLS). |
 | `-p <port>` | Listening port of the proxy (environment). |
 
-The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation (Section 11.1). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS).
+The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation (Section 11.1). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS). The mitmproxy options `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` are overridden by the TOE (Section 9.4); each override is recorded as `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`.
 
 ### 8.7. Errors (TSFI-1, TSFI-2)
 
@@ -607,6 +608,8 @@ The records are written in the format `<date> <time>,<ms> - <logger> - <level> -
 | Request or response rejected | ERROR | `request blocked: [METHOD]PATH - <reason> - source: <source>`, see Section 8.7 |
 | Feed manifest entry removed | INFO | `event <uuid> removed from the <feed> feed manifest - <reason>`, `<n> of <m> events removed from the <feed> feed manifest` |
 | Feed signature or cache forwarded | INFO | `<feed> feed event signature response, passthrough`, `<feed> feed cache response, passthrough` |
+| Non HTTP traffic (TCP, UDP, WebSocket) | ERROR | `request blocked: [TCP\|UDP\|WebSocket]<host>:<port> - non HTTP traffic not allowed - source: <source>` |
+| mitmproxy option overridden | INFO | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` |
 | Sharing group with `all_orgs` server | WARNING | `sharing group server with all_orgs flag found, skip X-UserOrgUUID check` |
 
 `<source>` is the source IP address followed, for declared instances, by the instance identifier between parentheses. The records do not contain event content: they contain the paths (which may include event UUIDs), the reasons of the rejections (which may include tag names, attribute types and categories, object names, distribution levels and sharing group UUIDs), and the loaded configuration. Control characters are removed from every record.
@@ -632,7 +635,7 @@ Each HTTP flow is processed independently in the hooks invoked by mitmproxy, wit
 - **Network**: the MISP instances can only reach each other and the feed hosts through MISP Guard (OE.NETWORK).
 - **Connections**: every upstream connection opened by mitmproxy is checked by the `server_connect` hook and refused unless its destination is a declared instance at its declared port, a declared feed host and port, or an allowlisted domain.
 - **Requests and responses**: every HTTP request and response is presented by mitmproxy to the `request` and `response` hooks. The hooks deny by default: a request that is not a declared feed request, an allowlisted request or an instance request passing every check is rejected, and any exception during the evaluation rejects the flow.
-- **Dependence on mitmproxy**: the TOE only sees the traffic that mitmproxy parses as HTTP. Traffic that mitmproxy does not present to the HTTP hooks is not evaluated by the TOE; it can only reach the destinations allowed by the connection check. Unmodified MISP instances only use HTTP(S) through the proxy (A.UNMODIFIED_MISP), and the correctness of the HTTP parsing is a property of the mitmproxy version of the evaluated configuration (A.PLATFORM).
+- **Non HTTP traffic**: mitmproxy can relay traffic that it does not parse as HTTP (raw TCP inside a `CONNECT` tunnel, a protocol spoken first by the server, UDP, WebSockets after an upgrade, ignored hosts) without presenting it to the HTTP hooks. With mitmproxy 12.1.1 and its default options, raw bytes sent inside a `CONNECT` tunnel to a declared instance were relayed in both directions without any record of the TOE. The TOE therefore enforces the mitmproxy options `rawtcp=false`, `websocket=false` and empty `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` at every configuration, overriding the command line, so all the traffic is parsed as HTTP and presented to the hooks: non HTTP data is not relayed and a `101 Switching Protocols` response closes the connection. As a second line of defence, the TCP, UDP and WebSocket hooks record a `request blocked` audit record and drop the content of every message (`flow.kill()` does not stop these flows in mitmproxy 12.1.1). Unmodified MISP instances only use HTTP(S) through the proxy (A.UNMODIFIED_MISP), and the correctness of the HTTP parsing is a property of the mitmproxy version of the evaluated configuration (A.PLATFORM).
 
 ### 9.5. TLS Interception
 The MISP synchronization protocol and the fetching of a remote feed are carried over HTTPS. To evaluate the content, MISP Guard terminates the connection of the requesting instance and opens a separate connection towards the destination. As a consequence:
@@ -651,13 +654,13 @@ The TSF is implemented in a single Python module, `src/mispguard.py`, organised 
 
 | Subsystem | Implementation | Behaviour | SFRs |
 |-|-|-|-|
-| **Interception** | mitmproxy hooks of the `MispGuard` class: `load`, `configure`, `server_connect`, `request`, `response`, `done` | Entry points invoked by mitmproxy. Dispatches each flow to the feed, allowlist or instance processing, catches every exception, and rejects by default. | FDP_IFF.1, FPT_FLS.1 |
-| **Configuration Manager** | `configure`, `watch_config_dir`, `ConfigWatcher` | Validates and parses the configuration, builds the host to instance mapping and the parsed feeds, keeps the last valid configuration, triggers reloads on file changes. | FMT_SMF.1, FMT_MSA.3, FPT_FLS.1 |
+| **Interception** | mitmproxy hooks of the `MispGuard` class: `load`, `configure`, `server_connect`, `request`, `response`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `done` | Entry points invoked by mitmproxy. Dispatches each flow to the feed, allowlist or instance processing, catches every exception, and rejects by default. | FDP_IFF.1, FPT_FLS.1 |
+| **Configuration Manager** | `configure`, `enforce_proxy_options`, `watch_config_dir`, `ConfigWatcher` | Validates and parses the configuration, builds the host to instance mapping and the parsed feeds, keeps the last valid configuration, triggers reloads on file changes. | FMT_SMF.1, FMT_MSA.3, FPT_FLS.1 |
 | **Flow Classification** | `get_feed`, `enrich_feed_flow`, `enrich_flow`, `MISPHTTPFlow`, endpoint tables `allowed_endpoints`, `conditional_endpoints`, `misp_feed_endpoints` | Identifies the feed, the source and destination instances and compartments, and the kind of message (event, galaxy cluster, sighting, analyst data, feed manifest, ...). | FDP_IFF.1 (R1, R2) |
 | **Authorization** | `url_is_allowed`, `domain_is_allowed`, `src_instance_is_allowed`, `get_src_instance_id`, `get_dst_instance_id`, `can_reach_compartment`, `can_reach_dst_host_port`, `is_allowed_endpoint`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` | Evaluates the source, destination, compartment, port and endpoint rules. | FDP_IFF.1 (R1 to R4, FDP_IFF.1.4, FDP_IFF.1.5) |
 | **Message Processing** | `process_request`, `process_response`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `process_event`, `process_shadow_attributes`, `process_galaxy_clusters`, `process_sightings`, `process_analyst_data`, `get_rules`, `get_feed_rules`, `get_*_from_message` | Parses the message bodies, selects the rule set of the originating instance or feed, sanitizes manifests, and invokes the rule engine. | FDP_IFF.1 (R5, FDP_IFF.1.3), FPT_FLS.1 |
 | **Rule Engine** | `check_*` functions | Evaluates the content rules on events, attributes, objects, event reports, galaxy clusters and analyst data, raising `ForbiddenException` on a match. | FDP_IFF.1 (R5) |
-| **Audit** | Module level logging set-up, `sanitize_log_input`, `SafeFormatter`, `forbidden`, `allowed`, `get_source` | Generates the audit records, rejects flows with a `403` response. | FAU_GEN.1 |
+| **Audit** | Module level logging set-up, `sanitize_log_input`, `SafeFormatter`, `forbidden`, `forbidden_connection`, `allowed`, `get_source` | Generates the audit records, rejects flows with a `403` response. | FAU_GEN.1 |
 
 ### 10.2. Interactions
 1. mitmproxy invokes `load` and `configure` at start-up; the Configuration Manager loads the configuration and schedules the watcher.
@@ -718,7 +721,7 @@ The installation and setup instructions are in the `README.md` file of the repos
 ### 11.1. Preparative Procedures (AGD_PRE.1)
 
 1. **Verify the delivery** as described in Section 12.3.
-2. **Install the evaluated configuration**: Python 3.12 and, in a virtual environment, the exact dependency versions of Section 3.1:
+2. **Install the evaluated configuration**: Python 3.12 and, in a virtual environment, the locked dependencies of Section 3.1 (`pip` verifies their hashes and refuses any other version):
    ```
    $ cd misp-guard/src
    $ python3.12 -m venv .venv
@@ -777,13 +780,13 @@ The administrators review the logs periodically, escalate the anomalies, and con
 | Configuration item | Location |
 |-|-|
 | TOE implementation | `src/mispguard.py`, `src/config.schema.json`, `src/logging.yaml`, `src/config.json.dist` |
-| Dependencies list | `src/requirements.txt`, evaluated versions in Section 3.1 |
+| Dependencies list | `src/requirements.in` and the lock file with hashes `src/requirements.txt`, evaluated versions in Section 3.1 |
 | Tests | `src/test/` |
 | Continuous integration | `.github/workflows/test.yml` |
 | Guidance | `README.md`, Section 11 of this document |
 | Evaluation evidence | `docs/Common Criteria EAL 2 Evaluation.md`, `docs/img/` |
 
-The dependencies are maintained by third parties and are not under the configuration management of the TOE; their versions in the evaluated configuration are fixed in Section 3.1.
+The dependencies are maintained by third parties and are not under the configuration management of the TOE; their exact versions and the hashes of their distribution files are under configuration management in `src/requirements.txt`.
 
 ### 12.3. Delivery (ALC_DEL.1)
 - The TOE is delivered from the GitHub repository over HTTPS. The release is the content of the repository at the tag `v1.5`.
@@ -830,6 +833,7 @@ All tests pass on the evaluated revision; the complete output is in Section 18.3
 | TSFI-2 | Configuration loading, validation and reload (FMT_SMF.1, FPT_FLS.1) | `test_no_config_file`, `test_invalid_config_file`, `test_schema_validation_error_does_not_log_schema`, `test_config_reload` |
 | TSFI-3 | Start-up with and without configuration | `test_no_config_file`, and every test through `MispGuard initialized` |
 | TSFI-4 | Audit records (FAU_GEN.1) | `test_allowed_flow_is_logged_with_source`, `test_blocked_flow_is_logged_with_source`, `test_shutdown_is_logged`, `test_dst_port_not_allowed` and `test_compartment_not_reachable` (a single record per rejection), and the log assertions of the other tests |
+| TSFI-1, TSFI-3 | Non HTTP traffic (Section 9.4) | `test_non_http_proxy_options_are_enforced`, `test_non_http_flow_is_blocked[*]`, `test_websocket_flow_is_blocked` |
 | — | No flow kept in memory after its processing (Section 9.5) | `test_flow_checks_do_not_keep_flows_in_memory` |
 
 The `--certs` option is a mitmproxy function outside the TOE.
@@ -876,7 +880,8 @@ The following issue was fixed after v1.4 and is included in v1.5:
 | Low | The compartment and destination port checks were cached by flow (`functools.lru_cache`), keeping up to 128 processed flows, with their message bodies, referenced in memory. The cache was removed. | v1.5 |
 | Informational | A configuration rejected by the schema was logged together with the schema. Only the validation message and the path of the invalid value are now logged. | v1.5 |
 | Informational | The compartment and destination port rejections produced two `request blocked` records, the first one without source. They now produce a single record with the reason and the source. | v1.5 |
-| Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now pins the evaluated versions and the continuous integration runs on Python 3.12 and 3.13. | v1.5 |
+| Medium | Non HTTP traffic was relayed without evaluation: with the default mitmproxy options, raw bytes sent inside a `CONNECT` tunnel to a declared instance (or sent first by that instance) were forwarded in both directions without being presented to the addon and without any MISP Guard record, a channel between two declared instances bypassing every content rule. The TOE now enforces the mitmproxy options that keep all the traffic in the HTTP parser, and records and drops any TCP, UDP or WebSocket flow (Section 9.4). | v1.5 |
+| Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now locks all the dependencies with their hashes and the continuous integration runs on Python 3.12 and 3.13. | v1.5 |
 
 The review of revision 1.4 of this document identified statements that did not match the code: galaxy clusters and analyst data were described as evaluated against every rule while only their distribution level is evaluated; the `[POST]/sightings/filterSightingUuidsForPush/[UUID]` endpoint was not listed; configuration changes were described as logged per attribute while the full loaded configuration is logged; log review scripts were mentioned that do not exist; access controls enforced by the operating system were described as TOE functions. These statements are corrected in this revision.
 
@@ -890,7 +895,7 @@ The following properties of the TOE are known and accepted; they are mitigated b
 | The `X-UserOrgUUID` check is skipped for sharing groups including a server with the `all_orgs` flag. | A warning is logged. |
 | Sightings and the feed cache are forwarded without evaluation when enabled. | Disabled by default (Sections 8.3.2, 8.4.5). |
 | Allowlisted urls and domains bypass the compartment, endpoint and content rules. | Source restriction to declared instances; allowlists empty by default (Section 11.2). |
-| Traffic that mitmproxy does not present as HTTP is not evaluated. | Upstream connections restricted to declared destinations; A.UNMODIFIED_MISP, A.PLATFORM (Section 9.4). |
+| A `CONNECT` tunnel to a declared destination opens the upstream TCP connection before any data is evaluated. | No data is relayed unless it is parsed as HTTP and allowed by the hooks (Section 9.4). |
 | The destination is not authenticated if mitmproxy runs with `--ssl-insecure`. | Excluded from the evaluated configuration (OE.TLS). |
 | Sources are identified by their IP address. | OE.NETWORK prevents spoofing from outside the isolated networks. |
 
@@ -1233,7 +1238,7 @@ platform linux -- Python 3.12.3, pytest-8.4.1, pluggy-1.6.0 -- /home/user/misp-g
 rootdir: /home/user/misp-guard/src
 plugins: asyncio-1.0.0
 asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collecting ... collected 172 items
+collecting ... collected 176 items
 
 test/test_misp_guard.py::TestMispGuard::test_reject_non_minimal_events_index PASSED [  0%]
 test/test_misp_guard.py::TestMispGuard::test_reject_non_minimal_galaxy_clusters_rest_search PASSED [  1%]
@@ -1241,165 +1246,169 @@ test/test_misp_guard.py::TestMispGuard::test_non_allowed_endpoint_is_blocked PAS
 test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_is_allowed_if_enabled PASSED [  2%]
 test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_is_blocked_if_not_enabled PASSED [  2%]
 test/test_misp_guard.py::TestMispGuard::test_sync_auth_key_refresh_other_user_is_blocked PASSED [  3%]
-test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/bulkSaveSightings/5e168365-4391-44bd-851a-b48a14c30d77] PASSED [  4%]
+test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/bulkSaveSightings/5e168365-4391-44bd-851a-b48a14c30d77] PASSED [  3%]
 test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/restSearch/event] PASSED [  4%]
 test/test_misp_guard.py::TestMispGuard::test_sightings_are_blocked_if_not_enabled[/sightings/filterSightingUuidsForPush/5e168365-4391-44bd-851a-b48a14c30d77] PASSED [  5%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_domain_from_unknown_src_is_blocked PASSED [  5%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_domain_from_known_src_is_allowed PASSED [  6%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_url_from_unknown_src_is_blocked PASSED [  6%]
 test/test_misp_guard.py::TestMispGuard::test_allowed_url_from_known_src_is_allowed PASSED [  7%]
-test/test_misp_guard.py::TestMispGuard::test_pull_event_head_passthrough PASSED [  8%]
+test/test_misp_guard.py::TestMispGuard::test_pull_event_head_passthrough PASSED [  7%]
 test/test_misp_guard.py::TestMispGuard::test_pull_event_empty_response_invalid_json PASSED [  8%]
 test/test_misp_guard.py::TestMispGuard::test_pull_unknown_src_host PASSED [  9%]
 test/test_misp_guard.py::TestMispGuard::test_pull_unknown_dst_host PASSED [  9%]
 test/test_misp_guard.py::TestMispGuard::test_dst_port_not_allowed PASSED [ 10%]
-test/test_misp_guard.py::TestMispGuard::test_compartment_not_reachable PASSED [ 11%]
-test/test_misp_guard.py::TestMispGuard::test_flow_checks_do_not_keep_flows_in_memory PASSED [ 11%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_blocked_events_are_removed PASSED [ 12%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_non_blocked_events_are_untouched PASSED [ 12%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomies PASSED [ 13%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_non_allowed_tag PASSED [ 13%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_required_taxonomy_untagged_attribute PASSED [ 14%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags0-True] PASSED [ 15%]
-test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags1-False] PASSED [ 15%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_category_letter_case PASSED [ 16%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_blocked_tag PASSED [ 16%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_required_taxonomy_non_allowed_tag PASSED [ 17%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_non_blocked PASSED [ 18%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_type PASSED [ 18%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_non_blocked PASSED [ 19%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[person-domain-object with a blocked type: person] PASSED [ 19%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[domain-ip-email-attribute with a blocked type: email] PASSED [ 20%]
-test/test_misp_guard.py::TestMispGuard::test_feed_event_signature_passthrough PASSED [ 20%]
-test/test_misp_guard.py::TestMispGuard::test_feed_signature_of_non_event_is_blocked PASSED [ 21%]
-test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_blocked_if_not_enabled PASSED [ 22%]
-test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_allowed_if_enabled PASSED [ 22%]
-test/test_misp_guard.py::TestMispGuard::test_feed_cache_wrong_method_is_blocked PASSED [ 23%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_allowed_endpoint_is_blocked PASSED [ 23%]
-test/test_misp_guard.py::TestMispGuard::test_feed_request_from_unknown_src_host_is_blocked PASSED [ 24%]
-test/test_misp_guard.py::TestMispGuard::test_feed_request_to_non_feed_path_is_blocked PASSED [ 25%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[301] PASSED [ 25%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[302] PASSED [ 26%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[304] PASSED [ 26%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[307] PASSED [ 27%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[308] PASSED [ 27%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[201] PASSED [ 28%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[203] PASSED [ 29%]
-test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[206] PASSED [ 29%]
-test/test_misp_guard.py::TestMispGuard::test_feed_invalid_manifest_is_blocked PASSED [ 30%]
-test/test_misp_guard.py::TestMispGuard::test_feed_host_connection_is_allowed PASSED [ 30%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_tags] PASSED [ 31%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_attribute_tags] PASSED [ 31%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_tags] PASSED [ 32%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_distribution] PASSED [ 33%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_distribution] PASSED [ 33%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_distribution] PASSED [ 34%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_distribution] PASSED [ 34%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_sharing_group] PASSED [ 35%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_sharing_group] PASSED [ 36%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_sharing_group] PASSED [ 36%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_sharing_group] PASSED [ 37%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_type] PASSED [ 37%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_type] PASSED [ 38%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_category] PASSED [ 38%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_category] PASSED [ 39%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_type] PASSED [ 40%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_tag] PASSED [ 40%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_distribution] PASSED [ 41%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_sharing_group] PASSED [ 41%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_type] PASSED [ 42%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_category] PASSED [ 43%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_shadow_attributes_blocked_type] PASSED [ 43%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_non-blocked] PASSED [ 44%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_not_allowed_compartment] PASSED [ 44%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_taxonomy] PASSED [ 45%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_allowed_tag] PASSED [ 45%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_blocked_tag] PASSED [ 46%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_allowed_tag] PASSED [ 47%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_blocked_distribution_evel] PASSED [ 47%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_non-blocked_distribution_level] PASSED [ 48%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_sightings_non-blocked] PASSED [ 48%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_blocked_distribution_level] PASSED [ 49%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_blocked_distribution_level] PASSED [ 50%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_blocked_distribution_level] PASSED [ 50%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_non-blocked] PASSED [ 51%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_non-blocked] PASSED [ 51%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_non-blocked] PASSED [ 52%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[analyst_data_index_minimal_non-blocked] PASSED [ 52%]
-test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_report_distribution] PASSED [ 53%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_tags] PASSED [ 54%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_tags] PASSED [ 54%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_tags] PASSED [ 55%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags0] PASSED [ 55%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_tags] PASSED [ 56%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags1] PASSED [ 56%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_distribution] PASSED [ 57%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_tags] PASSED [ 58%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_distribution] PASSED [ 58%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_distribution] PASSED [ 59%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_distribution] PASSED [ 59%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_distribution] PASSED [ 60%]
+test/test_misp_guard.py::TestMispGuard::test_compartment_not_reachable PASSED [ 10%]
+test/test_misp_guard.py::TestMispGuard::test_non_http_proxy_options_are_enforced PASSED [ 11%]
+test/test_misp_guard.py::TestMispGuard::test_non_http_flow_is_blocked[TCP-ttcpflow] PASSED [ 11%]
+test/test_misp_guard.py::TestMispGuard::test_non_http_flow_is_blocked[UDP-tudpflow] PASSED [ 12%]
+test/test_misp_guard.py::TestMispGuard::test_websocket_flow_is_blocked PASSED [ 13%]
+test/test_misp_guard.py::TestMispGuard::test_flow_checks_do_not_keep_flows_in_memory PASSED [ 13%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_blocked_events_are_removed PASSED [ 14%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_non_blocked_events_are_untouched PASSED [ 14%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomies PASSED [ 15%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_non_allowed_tag PASSED [ 15%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_required_taxonomy_untagged_attribute PASSED [ 16%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags0-True] PASSED [ 17%]
+test/test_misp_guard.py::TestMispGuard::test_feed_manifest_required_taxonomy_letter_case[tags1-False] PASSED [ 17%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_category_letter_case PASSED [ 18%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_blocked_tag PASSED [ 18%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_attribute_required_taxonomy_non_allowed_tag PASSED [ 19%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_non_blocked PASSED [ 19%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_blocked_attribute_type PASSED [ 20%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_non_blocked PASSED [ 21%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[person-domain-object with a blocked type: person] PASSED [ 21%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_with_object_blocked[domain-ip-email-attribute with a blocked type: email] PASSED [ 22%]
+test/test_misp_guard.py::TestMispGuard::test_feed_event_signature_passthrough PASSED [ 22%]
+test/test_misp_guard.py::TestMispGuard::test_feed_signature_of_non_event_is_blocked PASSED [ 23%]
+test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_blocked_if_not_enabled PASSED [ 23%]
+test/test_misp_guard.py::TestMispGuard::test_feed_cache_is_allowed_if_enabled PASSED [ 24%]
+test/test_misp_guard.py::TestMispGuard::test_feed_cache_wrong_method_is_blocked PASSED [ 25%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_allowed_endpoint_is_blocked PASSED [ 25%]
+test/test_misp_guard.py::TestMispGuard::test_feed_request_from_unknown_src_host_is_blocked PASSED [ 26%]
+test/test_misp_guard.py::TestMispGuard::test_feed_request_to_non_feed_path_is_blocked PASSED [ 26%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[301] PASSED [ 27%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[302] PASSED [ 27%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[304] PASSED [ 28%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[307] PASSED [ 28%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_response_passthrough[308] PASSED [ 29%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[201] PASSED [ 30%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[203] PASSED [ 30%]
+test/test_misp_guard.py::TestMispGuard::test_feed_non_200_success_response_is_blocked[206] PASSED [ 31%]
+test/test_misp_guard.py::TestMispGuard::test_feed_invalid_manifest_is_blocked PASSED [ 31%]
+test/test_misp_guard.py::TestMispGuard::test_feed_host_connection_is_allowed PASSED [ 32%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_tags] PASSED [ 32%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_attribute_tags] PASSED [ 33%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_tags] PASSED [ 34%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_distribution] PASSED [ 34%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_distribution] PASSED [ 35%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_distribution] PASSED [ 35%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_distribution] PASSED [ 36%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_sharing_group] PASSED [ 36%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_sharing_group] PASSED [ 37%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_sharing_group] PASSED [ 38%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_sharing_group] PASSED [ 38%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_type] PASSED [ 39%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_type] PASSED [ 39%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_attribute_category] PASSED [ 40%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_attribute_category] PASSED [ 40%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_object_type] PASSED [ 41%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_tag] PASSED [ 42%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_distribution] PASSED [ 42%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_sharing_group] PASSED [ 43%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_type] PASSED [ 43%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_shadow_attributes_blocked_category] PASSED [ 44%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_shadow_attributes_blocked_type] PASSED [ 44%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_non-blocked] PASSED [ 45%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_not_allowed_compartment] PASSED [ 46%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_taxonomy] PASSED [ 46%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_missing_required_allowed_tag] PASSED [ 47%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_blocked_tag] PASSED [ 47%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_required_taxonomy_allowed_tag] PASSED [ 48%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_blocked_distribution_evel] PASSED [ 48%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_galaxy_non-blocked_distribution_level] PASSED [ 49%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_sightings_non-blocked] PASSED [ 50%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_blocked_distribution_level] PASSED [ 50%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_blocked_distribution_level] PASSED [ 51%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_blocked_distribution_level] PASSED [ 51%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_opinion_non-blocked] PASSED [ 52%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_note_non-blocked] PASSED [ 52%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_analyst_relationship_non-blocked] PASSED [ 53%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[analyst_data_index_minimal_non-blocked] PASSED [ 53%]
+test/test_misp_guard.py::TestMispGuard::test_rules_pull[pull_event_blocked_event_report_distribution] PASSED [ 54%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_tags] PASSED [ 55%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_tags] PASSED [ 55%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_tags] PASSED [ 56%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags0] PASSED [ 56%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_tags] PASSED [ 57%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_tags1] PASSED [ 57%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_distribution] PASSED [ 58%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_tags] PASSED [ 59%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_distribution] PASSED [ 59%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_distribution] PASSED [ 60%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_distribution] PASSED [ 60%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_distribution] PASSED [ 61%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_distribution] PASSED [ 61%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_distribution] PASSED [ 61%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_sharing_group] PASSED [ 62%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_distribution] PASSED [ 62%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_sharing_group] PASSED [ 63%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_sharing_group] PASSED [ 63%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_sharing_group] PASSED [ 64%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_distribution] PASSED [ 62%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_event_sharing_group] PASSED [ 63%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_distribution] PASSED [ 63%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_sharing_group] PASSED [ 64%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_event_sharing_group] PASSED [ 64%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_sharing_group] PASSED [ 65%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_sharing_group] PASSED [ 65%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_sharing_group] PASSED [ 65%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_sharing_group] PASSED [ 66%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_category] PASSED [ 66%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_sharing_group] PASSED [ 67%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_sharing_group] PASSED [ 66%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_sharing_group] PASSED [ 67%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_category] PASSED [ 67%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_attribute_sharing_group] PASSED [ 68%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_type] PASSED [ 68%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_type] PASSED [ 68%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_type] PASSED [ 69%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_attribute_category] PASSED [ 69%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_category] PASSED [ 69%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_type] PASSED [ 70%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_type] PASSED [ 70%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_shadow_attributes_blocked_type] PASSED [ 71%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_attribute_category] PASSED [ 70%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_type] PASSED [ 71%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_blocked_object_type] PASSED [ 71%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_shadow_attributes_blocked_type] PASSED [ 72%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_shadow_attributes_blocked_type] PASSED [ 72%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_non-blocked] PASSED [ 72%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_non-blocked] PASSED [ 73%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_non-blocked] PASSED [ 73%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_not_allowed_compartment] PASSED [ 73%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_not_allowed_compartment] PASSED [ 74%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_not_allowed_compartment] PASSED [ 74%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_not_allowed_compartment] PASSED [ 75%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_missing_required_tag] PASSED [ 75%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_required_tag] PASSED [ 75%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_required_tag] PASSED [ 76%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_missing_required_allowed_tag] PASSED [ 76%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_required_allowed_tag] PASSED [ 76%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_missing_required_allowed_tag] PASSED [ 77%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_required_taxonomy_blocked_tag] PASSED [ 77%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_blocked_tag] PASSED [ 77%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_blocked_tag] PASSED [ 78%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_required_taxonomy_allowed_tag] PASSED [ 78%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_edit_event_required_taxonomy_allowed_tag] PASSED [ 79%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_galaxy_cluster_blocked_distribution] PASSED [ 79%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_galaxy_cluster_blocked_distribution] PASSED [ 80%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_galaxy_cluster_non-blocked_distribution] PASSED [ 80%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_sightings_non-blocked] PASSED [ 80%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_sightings_non-blocked] PASSED [ 81%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_note_distribution] PASSED [ 81%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_opinion_distribution] PASSED [ 81%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_opinion_distribution] PASSED [ 82%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_relationship_distribution] PASSED [ 82%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_note_distribution] PASSED [ 83%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_opinion_distribution] PASSED [ 83%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_opinion_distribution] PASSED [ 84%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_attribute_analyst_relationship_distribution] PASSED [ 84%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_note_distribution] PASSED [ 84%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_note_distribution] PASSED [ 85%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_opinion_distribution] PASSED [ 85%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_object_analyst_relationship_distribution] PASSED [ 86%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_notes_non-blocked] PASSED [ 86%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_notes_blocked_distribution] PASSED [ 87%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_non-blocked] PASSED [ 87%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_non-blocked] PASSED [ 88%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_opinion_blocked_distribution] PASSED [ 88%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_non-blocked] PASSED [ 88%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_non-blocked] PASSED [ 89%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_distribution] PASSED [ 89%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_event_distribution] PASSED [ 90%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_attribute_distribution] PASSED [ 90%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_analyst_relationship_blocked_related_object_distribution] PASSED [ 91%]
-test/test_misp_guard.py::TestMispGuard::test_rules_push[filter_analyst_data_for_push_non-blocked] PASSED [ 91%]
+test/test_misp_guard.py::TestMispGuard::test_rules_push[filter_analyst_data_for_push_non-blocked] PASSED [ 92%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_blocked_distribution] PASSED [ 92%]
 test/test_misp_guard.py::TestMispGuard::test_rules_push[push_new_event_report_blocked_distribution] PASSED [ 93%]
 test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-blocked_sharing_group] PASSED [ 93%]
 test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-attribute_blocked_sharing_group] PASSED [ 94%]
 test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_mismatch[test_event_xuserorguuid-object-attribute_blocked_sharing_group] PASSED [ 94%]
 test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_all_orgs_server_skips_check PASSED [ 95%]
-test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_does_not_persist_across_flows PASSED [ 95%]
+test/test_misp_guard.py::TestMispGuard::test_pull_XUserOrgUUID_does_not_persist_across_flows PASSED [ 96%]
 test/test_misp_guard.py::TestMispGuard::test_no_config_file PASSED       [ 96%]
 test/test_misp_guard.py::TestMispGuard::test_invalid_config_file PASSED  [ 97%]
 test/test_misp_guard.py::TestMispGuard::test_schema_validation_error_does_not_log_schema PASSED [ 97%]
@@ -1408,5 +1417,5 @@ test/test_misp_guard.py::TestMispGuard::test_blocked_flow_is_logged_with_source 
 test/test_misp_guard.py::TestMispGuard::test_shutdown_is_logged PASSED   [ 99%]
 test/test_misp_guard.py::TestMispGuard::test_config_reload PASSED        [100%]
 
-======================= 172 passed, 3 warnings in 1.73s ========================
+======================= 176 passed, 3 warnings in 1.89s ========================
 ```

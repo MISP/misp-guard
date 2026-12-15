@@ -24,7 +24,7 @@
 | Continuous integration | `.github/workflows/test.yml` |
 | Guidance | `README.md`, [AGD_PRE.md](AGD_PRE.md), [AGD_OPE.md](AGD_OPE.md) |
 | Security flaw reporting policy | `SECURITY.md` |
-| Evaluation evidence | `docs/eal2/`, `docs/eal4/`, `docs/EAL4_REPORT.md`, `docs/img/` |
+| Evaluation evidence | `docs/eal2/`, `docs/eal4/`, `docs/img/` |
 
 The dependencies are maintained by third parties and are not under the configuration management of the TOE; their exact versions and the hashes of their distribution files are under configuration management in `src/requirements.txt`.
 

@@ -33,7 +33,7 @@ The modular decomposition of this document is therefore made **at function level
 - the module-level statements that are not inside a class or function are described as two modules named after the variable they define: `logger` (logging set-up) and `addons` (addon registration);
 - every class and function of `src/mispguard.py` is allocated to exactly one subsystem.
 
-The evaluation report `docs/EAL4_REPORT.md` (finding F15) recommends the refactoring of `src/mispguard.py` into several Python modules (e.g. configuration, flow classification, authorization, message processing, rule engine, audit). This refactoring has **not** been performed for v1.5. The subsystems of this document anticipate that structure. If the refactoring is performed, this document (in particular Sections 5 to 8) and ADV_IMP.md must be updated to the new structure, and the module identifiers may change.
+A refactoring of `src/mispguard.py` into several Python modules is recommended (e.g. configuration, flow classification, authorization, message processing, rule engine, audit). This refactoring has **not** been performed for v1.5. The subsystems of this document anticipate that structure. If the refactoring is performed, this document (in particular Sections 5 to 8) and ADV_IMP.md must be updated to the new structure, and the module identifiers may change.
 
 ### 1.3. Conventions
 
@@ -610,7 +610,7 @@ If applying the action raises an `Exception`, the ERROR record `failed to reject
 5. On success only, the new configuration, feeds and checksum (Python `hash` of the file content) replace the previous ones; `watch_config_dir()`; INFO records `configuration loaded`, the full configuration as indented JSON, and `MispGuard initialized`.
 6. If the option is empty or the file does not exist: with a configuration in use, ERROR record `config file <file> not found, keeping the previous configuration` and return; otherwise ERROR record `failed to load config file, use: --set config=config.json` and `exit(1)`.
 
-When `configure` is called by `reload_if_changed`, it runs in the thread of the watchdog observer, concurrently with the event loop of mitmproxy in which the flows are evaluated, and the new configuration is applied by successive attribute assignments (`self.config`, then `self.feeds`) without a lock. A flow evaluated during a reload can therefore read values of the previous and of the new configuration. The consequences, and the absence of a demonstration that this window cannot allow a flow that neither configuration allows, are described in ADV_ARC.md (domain separation, finding N13 of `docs/EAL4_REPORT.md`).
+When `configure` is called by `reload_if_changed`, it runs in the thread of the watchdog observer, concurrently with the event loop of mitmproxy in which the flows are evaluated, and the new configuration is applied by successive attribute assignments (`self.config`, then `self.feeds`) without a lock. A flow evaluated during a reload can therefore read values of the previous and of the new configuration. The consequences, and the absence of a demonstration that this window cannot allow a flow that neither configuration allows, are described in ADV_ARC.md (domain separation; [AVA.md](AVA.md), OI-1).
 
 #### 6.2.2. `enforce_proxy_options`
 

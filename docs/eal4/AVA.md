@@ -73,7 +73,7 @@ The following properties of the TOE are known and accepted; they are mitigated b
 
 | ID | Description | Status |
 |-|-|-|
-| N13 | The configuration reload runs in the thread of the watchdog observer, concurrently with the event loop of mitmproxy, and applies the configuration and the parsed feeds in two assignments. A flow evaluated during a reload can read values of both configurations ([ADV_ARC.md](ADV_ARC.md) Section 3). No resulting bypass has been identified. | Open, correction planned before the evaluation. |
+| OI-1 | The configuration reload runs in the thread of the watchdog observer, concurrently with the event loop of mitmproxy, and applies the configuration and the parsed feeds in two assignments. A flow evaluated during a reload can read values of both configurations ([ADV_ARC.md](ADV_ARC.md) Section 3). No resulting bypass has been identified. | Open, correction planned before the evaluation. |
 
 ## 5. Areas for the Evaluator's Analysis
 
@@ -85,6 +85,6 @@ The developer considers the following areas the most relevant for a focused vuln
 - **Allowlists**: their matching (url and domain) and the absence of content evaluation for allowlisted flows.
 - **Feeds**: the two stage filtering (manifest and event), the passthrough of non 2xx statuses, and the feed cache when enabled.
 - **Non HTTP traffic**: the enforcement of the mitmproxy options ([ADV_ARC.md](ADV_ARC.md) Section 4), including options set at run time.
-- **Configuration reload** concurrency (N13).
+- **Configuration reload** concurrency (OI-1).
 - **Denial of service** is outside the scope of the Security Target, but a message causing an unhandled exception in mitmproxy instead of the addon should be checked to fail closed.
 

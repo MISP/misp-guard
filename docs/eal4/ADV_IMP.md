@@ -47,7 +47,7 @@ The implementation representation of the TSF consists of the following files of 
 | `README.md` | Installation and usage instructions. | Guidance. |
 | `SECURITY.md` | Security flaw reporting policy. | Life-cycle documentation (ALC.md). |
 | `LICENSE.md` | Licence. | Legal. |
-| `docs/` | Evaluation evidence (`docs/eal2/`, `docs/eal4/`, `docs/EAL4_REPORT.md`) and images (`docs/img/`). | Documentation. |
+| `docs/` | Evaluation evidence (`docs/eal2/`, `docs/eal4/`) and images (`docs/img/`). | Documentation. |
 | `MISP-guard-hori-color.png` | Logo. | Not functional. |
 
 ### 2.3. Files outside the TOE
@@ -276,7 +276,7 @@ ADV_IMP.1 allows the evaluator to examine a subset of the implementation represe
 | 2 | `process_request`, `process_response`, `get_rules` | Selection of the rule set (source for a push, destination for a pull), the cases evaluated and those passed through, the per-flow copy of the rules for `X-UserOrgUUID`. |
 | 2 | `get_feed`, `enrich_feed_flow`, `is_allowed_feed_endpoint`, `process_feed_response`, `process_feed_manifest` | Feed branch: base path matching, status code handling, manifest sanitization. |
 | 2 | `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules`, `check_analyst_relationship_rules`, `check_attribute_required_taxonomies`, `check_required_taxonomy_exists`, `check_required_taxonomy_tags_allowed`, `check_sharing_group_user_org_uuid` | Composition and recursion of the content rules, inheritance of the event taxonomies, case handling of the comparisons. |
-| 3 | `configure`, `reload_if_changed` | Fail secure loading and reloading; replacement of the configuration from the watchdog thread while flows are being evaluated in the event loop (ADV_ARC.md, domain separation, finding N13 of `docs/EAL4_REPORT.md`). |
+| 3 | `configure`, `reload_if_changed` | Fail secure loading and reloading; replacement of the configuration from the watchdog thread while flows are being evaluated in the event loop (ADV_ARC.md, domain separation; AVA.md, OI-1). |
 | 3 | `forbidden`, `allowed`, `get_source`, `SafeFormatter`, `format`, `sanitize_log_input`, `logger` | Content and integrity of the audit records. |
 | 4 | Remaining `check_blocked_*` modules, parsers `get_*_from_message` | Simple comparisons and parsing, similar in structure to the modules of priority 2. |
 

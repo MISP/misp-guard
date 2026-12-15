@@ -25,7 +25,7 @@ Each HTTP flow is processed independently in the hooks invoked by mitmproxy, wit
 - A flow being evaluated during a reload can read values of the previous and of the new configuration: for example the request with the previous rules and the response with the new ones, or, for a few instructions, the new `config` with the previous `feeds`. A feed declared in the previous configuration and removed from the new one raises an error in that window, which rejects the flow (fail secure).
 - `enforce_proxy_options()` may update the mitmproxy options from the watchdog thread when the configuration is reloaded and an option has been changed in the meantime.
 
-No path was identified by which this window allows a flow that neither the previous nor the new configuration allows, but the property has not been demonstrated (finding N13 of `docs/EAL4_REPORT.md`). The recommended correction is to apply the reload in the event loop of mitmproxy and to replace the configuration and the parsed feeds in a single assignment.
+No path was identified by which this window allows a flow that neither the previous nor the new configuration allows, but the property has not been demonstrated (known open issue OI-1 of [AVA.md](AVA.md) Section 4). The recommended correction is to apply the reload in the event loop of mitmproxy and to replace the configuration and the parsed feeds in a single assignment.
 
 ## 4. Non-Bypassability
 - **Network**: the MISP instances can only reach each other and the feed hosts through MISP Guard (OE.NETWORK).

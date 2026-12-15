@@ -48,7 +48,7 @@ See sample config [here](src/test/test_config.json).
 `misp-guard` has been evaluated by its developer following the structure of the Common Criteria Evaluation Assurance Level 2 (EAL 2) package, covering its filtering capabilities, logging mechanisms, configuration options and integration with MISP instances. This developer evaluation is not a Common Criteria certification.
 
 * [MISP Guard - Common Criteria EAL 2 Evaluation](docs/eal2/README.md)
-* [MISP Guard - Common Criteria EAL 4 developer evidence](docs/eal4/README.md) and the [EAL 4 gap analysis and certification plan](docs/EAL4_REPORT.md)
+* [MISP Guard - Common Criteria EAL 4 developer evidence](docs/eal4/README.md)
 
 The evaluation documents the target of evaluation, the security target, the functional specification of every supported filtering rule, the high level design, the test plan and results, and the vulnerability assessment conducted on the addon.
 

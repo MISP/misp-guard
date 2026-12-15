@@ -17,7 +17,7 @@
 
 ## 1. Purpose
 
-This directory contains the evidence the developer provides for a Common Criteria EAL 4 evaluation of MISP Guard. Unlike the EAL 2 evaluation of `docs/eal2/`, which is a developer evaluation containing the developer's own assessment, these documents contain only developer evidence: the evaluation, the independent testing and the vulnerability analysis are performed by the ITSEF, and the certificate is issued by a certification body. The steps and the plan towards the certificate are in [EAL4_REPORT.md](../EAL4_REPORT.md).
+This directory contains the evidence the developer provides for a Common Criteria EAL 4 evaluation of MISP Guard. Unlike the EAL 2 evaluation of `docs/eal2/`, which is a developer evaluation containing the developer's own assessment, these documents contain only developer evidence: the evaluation, the independent testing and the vulnerability analysis are performed by the ITSEF, and the certificate is issued by a certification body.
 
 ## 2. Documents
 
@@ -49,12 +49,12 @@ ATE_IND.2 and AVA_VAN.3 are evaluator activities; the evidence above supports th
 | Module names | Functions and classes of `src/mispguard.py`, by their name in the code. | [ADV_TDS.md](ADV_TDS.md), [ADV_IMP.md](ADV_IMP.md) |
 | T-nn, G-nn | Test functions and coverage gaps. | [ATE.md](ATE.md) |
 | CI-nn | Configuration items. | [ALC.md](ALC.md) |
-| F-nn, N-nn | Findings of the gap analysis and of the code reviews. | [EAL4_REPORT.md](../EAL4_REPORT.md) |
+| OI-n | Known open issues. | [AVA.md](AVA.md) |
 
 ## 4. Status
 
 The documents are drafts for the pre-assessment by an ITSEF. Before the formal evaluation:
 - the statements marked `[TO CONFIRM: ...]` have to be confirmed by the developer organisation;
 - the procedures marked as to be put in place in [ALC.md](ALC.md) Section 8 have to be in place;
-- the open findings and the test gaps listed in [EAL4_REPORT.md](../EAL4_REPORT.md) have to be resolved or justified;
+- the known open issues of [AVA.md](AVA.md) Section 4 and the test gaps of [ATE.md](ATE.md) Section 5.9 have to be resolved or justified;
 - the documents have to be updated to the TOE version submitted for certification, in particular the line ranges of [ADV_IMP.md](ADV_IMP.md) and the test results of [ATE.md](ATE.md).

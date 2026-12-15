@@ -54,13 +54,14 @@ Write access to the repository is limited to the maintainers of the MISP project
 
 The coverage check fails when the line coverage of `src/mispguard.py` by the test suite is below the threshold of `src/.coveragerc` (85 %; 89.5 % on 2026-12-15). Nobody can bypass the ruleset (no bypass actor).
 
+**Release tags**: the ruleset `release-tags` is active on all the tags of the repository and restricts their creation, update, deletion and force push (`creation`, `update`, `deletion`, `non_fast_forward`). Only the release managers, the GitHub users `adulau` and `righel`, members of `misp-guard-maintainers`, are bypass actors: no other account, including the administrators of the repository, can create, move or delete a release tag. GitHub does not verify tag signatures; the signature of a release tag is verified as part of the delivery procedure (Section 3), and the tagged commit is a signed commit of `main` (`protected-main`).
+
 **Remaining settings**:
 
 | Control | State on 2026-12-15 | Required before the evaluation |
 |-|-|-|
 | Code owners | `.github/CODEOWNERS` assigns every file, and explicitly the TSF, its configuration, the CI and quality gates, the EAL 4 evidence and `SECURITY.md`, to the team `misp-guard-maintainers` (4 members, write access to the repository); the file is not yet on `main` | `.github/CODEOWNERS` merged into the default branch. |
 | Access through the team | The 7 collaborators of the repository have the admin role | Write access only through `misp-guard-maintainers`; admin role limited to the persons administering the repository settings. |
-| Protection of release tags | Not enabled (`protected-main` targets the default branch) | Tag ruleset `release-tags` restricting the creation, update and deletion of `v*` tags to the release managers. |
 
 The automated measures (branch rules, required reviews and checks) ensure that only reviewed and tested changes reach `main`; the CM records of Section 1.6 show that they were applied.
 
@@ -123,7 +124,7 @@ The development environment consists of the workstations of the developers, the 
 | Measure | Description |
 |-|-|
 | Physical | Development is performed at the premises of CIRCL and from the workstations of the developers. Access to the premises is controlled (badges or keys) and visitors are escorted. The workstations use full disk encryption and an automatic screen lock protected by a password after inactivity. |
-| Procedural | Changes only through reviewed pull requests (Section 1); release tags only by the release managers; the release key is kept in the GnuPG keyring of the release manager's workstation and only used to sign the tags. Moving it to a hardware token (smartcard) is recommended, so that the private key cannot be copied from the workstation. |
+| Procedural | Changes only through reviewed pull requests (Section 1); release tags only by the release managers (`adulau`, `righel`; enforced by the ruleset `release-tags`, Section 1.5); the release key is kept in the GnuPG keyring of the release manager's workstation and only used to sign the tags. Moving it to a hardware token (smartcard) is recommended, so that the private key cannot be copied from the workstation. |
 | Personnel | Write access is granted to maintainers of the MISP project employed by or contracted with CIRCL, who are bound by the confidentiality clauses of their employment contract or by a non-disclosure agreement. Access is revoked when a person leaves the project. |
 | Logical | Two-factor authentication enforced for the members of the `MISP` GitHub organisation; signed commits, reviewed pull requests and required checks (Section 1.5); the continuous integration has no secret and only reads the repository (`permissions: contents: read`). |
 | Third party code | Dependencies only installed from the locked hashes; dependency updates reviewed as changes of CI-5/CI-6. |
@@ -186,7 +187,7 @@ The users are informed of the corrective actions through the security advisories
 
 | Item | Section |
 |-|-|
-| `.github/CODEOWNERS` merged into `main`; ruleset `release-tags` protecting the `v*` tags. | 1.5 |
+| `.github/CODEOWNERS` merged into `main`. | 1.5 |
 | Write access only through the team `misp-guard-maintainers`, admin role limited; list of its members for the ITSEF. | 1.5 |
 | Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
 | Commit of the tag `v1.5`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |

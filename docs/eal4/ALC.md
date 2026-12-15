@@ -38,7 +38,7 @@ A change is accepted in `main` only when:
 A release is accepted when, in addition, the test evidence is regenerated on the release commit and the tag is signed.
 
 ### 1.5. Authorisation of Changes and Automation
-Write access to the repository is limited to the maintainers of the MISP project; [TO CONFIRM: list of the accounts with write access and the procedure to grant and revoke it]. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
+Write access to the repository is limited to the maintainers of the MISP project and is only granted through a team of the `MISP` GitHub organisation: the project lead at CIRCL approves every addition to and removal from the team, the membership is reviewed yearly, and a member's access is removed when they leave the project. The list of the accounts with write access at the date of the evaluation is provided to the evaluation facility. Two-factor authentication is enforced for all the members of the `MISP` GitHub organisation.
 
 **Repository rules**: the ruleset `test-pass` of the repository is active on all the branches and enforces:
 
@@ -68,7 +68,7 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 - The Git history records, for every change, its author, date and content.
 - The pull requests record the review, the approvals and the results of the continuous integration.
 - The signed tags record the releases and their approval by the release manager.
-- These records are kept for the lifetime of the repository; [TO CONFIRM: backup of the repository and of the pull request records outside GitHub].
+- These records are kept for the lifetime of the repository. The repository is mirrored and backed up on CIRCL infrastructure [TO CONFIRM: whether the pull request reviews and comments are included, e.g. through a scheduled GitHub migration archive].
 
 ## 2. Configuration Management Scope (ALC_CMS.4)
 
@@ -111,7 +111,7 @@ The development tools are identified in Section 6.
   $ git tag -v v1.5
   $ git checkout v1.5
   ```
-  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. [TO CONFIRM: where users obtain this fingerprint independently of the repository (e.g. the CIRCL website).]
+  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. The fingerprint is published on the CIRCL website, independently of the repository [TO CONFIRM: URL of the page].
 - The dependencies are delivered by the Python Package Index; their integrity is verified by `pip` against the hashes of `src/requirements.txt`, which is itself part of the verified tag.
 - Container images published by other projects are not part of the delivery of the TOE.
 
@@ -121,9 +121,9 @@ The development environment consists of the workstations of the developers, the 
 
 | Measure | Description |
 |-|-|
-| Physical | Development is performed at the premises of CIRCL and from the workstations of the developers. [TO CONFIRM: physical access control of the premises; protection of the workstations (full disk encryption, screen lock).] |
+| Physical | Development is performed at the premises of CIRCL and from the workstations of the developers. Access to the premises is controlled (badges or keys) and visitors are escorted. The workstations use full disk encryption and an automatic screen lock protected by a password after inactivity. |
 | Procedural | Changes only through reviewed pull requests (Section 1); release tags only by the release managers; the release key is kept in the GnuPG keyring of the release manager's workstation and only used to sign the tags. Moving it to a hardware token (smartcard) is recommended, so that the private key cannot be copied from the workstation. |
-| Personnel | Write access is granted to maintainers of the MISP project employed by or contracted with CIRCL [TO CONFIRM: personnel screening and confidentiality agreements]. Access is revoked when a person leaves the project. |
+| Personnel | Write access is granted to maintainers of the MISP project employed by or contracted with CIRCL, who are bound by the confidentiality clauses of their employment contract or by a non-disclosure agreement. Access is revoked when a person leaves the project. |
 | Logical | Two-factor authentication enforced for the members of the `MISP` GitHub organisation; signed commits, reviewed pull requests and required checks (Section 1.5); the continuous integration has no secret and only reads the repository (`permissions: contents: read`). |
 | Third party code | Dependencies only installed from the locked hashes; dependency updates reviewed as changes of CI-5/CI-6. |
 | Flaw reports | Confidential handling of unpublished vulnerabilities (Section 7). |
@@ -159,7 +159,7 @@ The model is adequate for the TOE because each change, whatever its origin, pass
 | pytest-cov, coverage | 7.1.0, 7.18.0 | Measurement and enforcement of the test coverage | `src/.coveragerc`. |
 | Ruff | 0.17.7 | Formatting and static checks (`ruff format`, `ruff check`) | `ruff.toml`; Ruff documentation. |
 | CodeQL | as provided by GitHub code scanning | Static analysis of the code, required by the repository rules | GitHub documentation. |
-| Git, GnuPG | [TO CONFIRM: versions in use] | Configuration management, tag signature | |
+| Git, GnuPG | 2.43.0, 2.4.4 (release manager's workstation, Ubuntu 24.04 packages) | Configuration management, signature of the commits and tags | Git and GnuPG documentation. |
 
 The TSF is written in Python without generated code. Coding conventions: the code is formatted with the Ruff formatter (PEP 8 compatible) and checked with the Ruff linter, with the rules of `ruff.toml`: `E4`, `E7`, `E9` (pycodestyle errors), `F` (pyflakes), `I` (import order), `W` (warnings) and `S` (flake8-bandit security checks; `S101`, `assert`, allowed in the tests). The `lint` workflow fails on any finding or formatting difference ([ADV_IMP.md](ADV_IMP.md) Section 4.2). The test tools are pinned, with the runtime dependencies, in `src/requirements-dev.txt` (generated from `src/requirements-dev.in`, with hashes); the continuous integration installs that file.
 
@@ -169,7 +169,7 @@ The TSF is written in Python without generated code. Coding conventions: the cod
 The users report security flaws as described in `SECURITY.md`: to CIRCL, encrypted with the published key, not through public issues. `SECURITY.md` is part of the delivered TOE and is referenced by the guidance.
 
 ### 7.2. Handling of the Reports
-1. **Registration**: every report is acknowledged to the reporter and registered in the internal issue tracker of CIRCL, which records its description, its status, the corrective action and its history, and restricts access to the persons handling it. [TO CONFIRM: name of the tracker and the retention of its records.]
+1. **Registration**: every report is acknowledged to the reporter and registered in the internal issue tracker of CIRCL, which records its description, its status, the corrective action and its history, and restricts access to the persons handling it. The tracker and the retention of its records are presented to the evaluation facility directly; they are not described in this public document.
 2. **Analysis**: the maintainers reproduce the flaw, assess its impact on the security functions of the ST, and determine the affected releases.
 3. **Correction**: the correction is developed without disclosing the flaw before the release (e.g. in a private fork or a GitHub private security advisory), reviewed and tested according to Section 1.4, and released as a new signed release. CIRCL usually fixes confirmed security vulnerabilities in less than 48 hours, followed by a release within the following days (`SECURITY.md`).
 4. **CVE**: a CVE is requested for every flaw with a suspected security impact, even minor.
@@ -179,15 +179,14 @@ The users report security flaws as described in `SECURITY.md`: to CIRCL, encrypt
 Every registered flaw is therefore tracked until a corrective action is published, and its status is known at any time.
 
 ### 7.3. Information of the Users
-The users are informed of the corrective actions through the published security advisories, the release notes on GitHub and the MISP project communication channels [TO CONFIRM: MISP mailing list / website advisories page]. Users can register to receive them by watching the releases and the security advisories of the repository on GitHub.
+The users are informed of the corrective actions through the security advisories and the release notes published on GitHub, the news of the CIRCL and MISP project websites, and the MISP project blog and social media. Users can register to receive them by watching the releases and the security advisories of the repository on GitHub ("Watch" > "Custom" > "Releases" and "Security alerts"), or through the RSS feeds of the releases and of the MISP project blog.
 
 ## 8. Items to Put in Place Before the Evaluation
 
 | Item | Section |
 |-|-|
 | `required_status_checks` rule in the ruleset `test-pass` (`tests (3.12)`, `tests (3.13)`, `coverage`, `ruff`), `CODEOWNERS` file, approval of the last push, protection of the `v*` tags. | 1.5 |
-| List of the accounts with write access and the procedure to grant and revoke it. | 1.5 |
-| Backup of the repository and of the review records. | 1.6 |
-| Commit of the tag `v1.5` and independent publication of the release key fingerprint. | 1.2, 3 |
-| Development security measures (physical, personnel); release key on a hardware token (recommended). | 4 |
-| Name and record retention of the flaw tracker, communication channel for the users. | 7 |
+| Write access through the `MISP` organisation team only (GitHub lists one direct collaborator on 2026-12-15), list of its members for the ITSEF. | 1.5 |
+| Backup of the pull request reviews and comments, if not yet included in the CIRCL backup. | 1.6 |
+| Commit of the tag `v1.5`; URL of the CIRCL page publishing the release key fingerprint. | 1.2, 3 |
+| Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

@@ -123,7 +123,7 @@ Every other request towards the host, port and path of a declared feed is reject
 - **URLs**: a request whose exact url is in `allowlist.urls` is exempted from the compartment, endpoint and content rules.
 - **Domains**: a request to a host in `allowlist.domains` is exempted from those rules, for any path and any port. This should only be used when listing exact urls is impractical.
 - **Source Restriction**: the allowlist only exempts a request from the rules, not from the source verification. A request to an allowlisted url or domain is only forwarded if it originates from a declared MISP instance.
-- An allowlisted request and its response are logged with `request from allowed url - skipping further processing` and `response from allowed url - skipping further processing`, or with the allowlist match records of Section 8.
+- An allowlisted request and its response are logged with the allowlist match records of Section 8 (`url <url> was allowed by the allowlist` or `domain <host> was allowed by the allowlist`, `request from allowed url - skipping further processing`, `response from allowed url - skipping further processing`) and with `request allowed` / `response allowed` records carrying the method, the path and the source, like the other forwarded flows.
 
 ## 6. Configuration (TSFI-2, TSFI-3)
 
@@ -191,7 +191,7 @@ The records are written in the format `<date> <time>,<ms> - <logger> - <level> -
 | Shutdown | INFO | `MispGuard shutting down` |
 | Request or response forwarded | INFO | `request allowed: [METHOD]PATH - source: <source>`, `response allowed: [METHOD]PATH - source: <source>`; for instance requests also `received request - [METHOD]PATH`, for feed requests `received feed request - [METHOD]PATH` |
 | Allowlist match | INFO | `url <url> was allowed by the allowlist`, `domain <host> was allowed by the allowlist`, `request from allowed url - skipping further processing`, `response from allowed url - skipping further processing` |
-| Request or response rejected | ERROR | `request blocked: [METHOD]PATH - <reason> - source: <source>`, see Section 7 |
+| Request or response rejected | ERROR | `request blocked: [METHOD]PATH - <reason> - source: <source>`, see Section 7. A rejected request is recorded once: the `403` set by MISP Guard is not evaluated again at the response stage. |
 | Feed manifest entry removed | INFO | `event <uuid> removed from the <feed> feed manifest - <reason>`, `<n> of <m> events removed from the <feed> feed manifest` |
 | Feed signature or cache forwarded | INFO | `<feed> feed event signature response, passthrough`, `<feed> feed cache response, passthrough` |
 | Non HTTP traffic (TCP, UDP, WebSocket) | ERROR | `request blocked: [TCP\|UDP\|WebSocket]<host>:<port> - non HTTP traffic not allowed - source: <source>` |

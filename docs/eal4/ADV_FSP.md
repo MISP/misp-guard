@@ -96,7 +96,7 @@ The `response` hook is also invoked by mitmproxy when the `request` hook has set
 |-|-|-|
 | 1.1-Q1 | Look for a declared feed matching the request (Section 4.4, 1.2-Q1). If one matches, the request is handled by TSFI-1.2 and the following actions are not performed. | R2 precedence |
 | 1.1-Q2 | Compare `flow.request.url` with `allowlist.urls`; on a match record I-9. Only if it does not match, compare `flow.request.host` with `allowlist.domains`; on a match record I-10. Both comparisons are exact and case sensitive. These comparisons are outside the exception handling of 1.1-Q13; an exception raised here is handled by 1.1-Q14. | FDP_IFF.1.4 |
-| 1.1-Q3 | **Allowlisted request**: if the source IP address is not a key of the host mapping, reject with RSN-1. Otherwise record I-7 and forward the request. No other action is performed; no `request allowed` record is generated. | R1, FDP_IFF.1.4 |
+| 1.1-Q3 | **Allowlisted request**: if the source IP address is not a key of the host mapping, reject with RSN-1. Otherwise record I-7 and I-17 (`request allowed`, with the declared source instance) and forward the request. No other action is performed. | R1, FDP_IFF.1.4, FAU_GEN.1 |
 | 1.1-Q4 | **Non allowlisted request**: resolve the source instance from the source IP address; if absent, reject with RSN-1. | R1 |
 | 1.1-Q5 | Resolve the destination instance from the destination host; if absent, reject with RSN-2. | R3 |
 | 1.1-Q6 | Read the `compartment_id` of the source and destination instances, and classify the message by its path (Section 3.5.2). | - |
@@ -113,9 +113,10 @@ The `response` hook is also invoked by mitmproxy when the `request` hook has set
 
 | Id | Action | Rule |
 |-|-|-|
+| 1.1-S0 | **Rejected request**: if the TSF rejected the request (any TSFI-1.1 or TSFI-1.2 flow), the response is the `403` set by the TSF; it is forwarded to the client without evaluation and without a further record, the rejection being already recorded. | FAU_GEN.1 |
 | 1.1-S1 | Look for a declared feed (as 1.1-Q1); on a match the response is handled by TSFI-1.2. | - |
 | 1.1-S2 | Allowlist comparison (as 1.1-Q2, records I-9 / I-10 again). | FDP_IFF.1.4 |
-| 1.1-S3 | **Allowlisted**: if the source IP address is not declared, reject with RSN-1; otherwise record I-8 and forward the response unaltered. | R1, FDP_IFF.1.4 |
+| 1.1-S3 | **Allowlisted**: if the source IP address is not declared, reject with RSN-1; otherwise record I-8 and I-17 (`response allowed`) and forward the response unaltered. | R1, FDP_IFF.1.4, FAU_GEN.1 |
 | 1.1-S4 | **Non allowlisted**: repeat 1.1-Q4 to 1.1-Q8 (source, destination, classification, compartment, port). The endpoint is not re-evaluated at this stage. | R1, R3 |
 | 1.1-S5 | Evaluate the response content according to the classification (Section 3.5.3, response column), in this order: `[HEAD]` event passthrough; PULL event (`X-UserOrgUUID` handling included); shadow attributes; galaxy cluster view; PULL sightings; PULL analyst data. A rule match rejects the response with the reason of the rule. | R5 |
 | 1.1-S6 | If the response was not rejected, and the flow was not rejected earlier by the TSF, record I-17 (`response allowed`) and forward it. | FAU_GEN.1 |
@@ -271,7 +272,7 @@ Every rejection at TSFI-1.1 and TSFI-1.2, including those of the hook level fail
 | RSN-49 | `galaxy cluster has blocked distribution level: <level>` | Galaxy cluster distribution blocked. | 1.1 |
 | RSN-50 | `analyst data has blocked distribution level: <level>` | Note, opinion or relationship distribution blocked. | 1.1, 1.2 |
 
-`<tag>`, `<type>`, `<category>`, `<name>` and `<uuid>` are written with the letter case of the message, not of the configuration. The method `check_blocked_analyst_data_sharing_groups_uuids` (reason `analyst data has blocked sharing group uuid: <uuid>`) exists in the code but is never called; that text is never produced.
+`<tag>`, `<type>`, `<category>`, `<name>` and `<uuid>` are written with the letter case of the message, not of the configuration. The sharing group rule (`blocked_sharing_groups_uuids`) is not applied to analyst data and event reports, for which MISP does not provide sharing group UUIDs.
 
 ## 4. TSFI-1.2 Feed HTTP Flows
 
@@ -429,7 +430,7 @@ The administrator writes a JSON file (starting from `config.json.dist`) and name
 
 ### 7.3. Parameters
 
-The schema is `src/config.schema.json` (`$schema` draft-07). It is applied with `jsonschema.validate` and the format checker of `Draft202012Validator`. Observed validation behaviour with the evaluated jsonschema 4.24.0: the formats `ipv4`, `ipv6`, `hostname`, `uri` and `uuid` are checked. `instances`, `feeds` and `compartments_rules.can_reach` set `additionalProperties: false`: a key not matching `^[a-z0-9_]+$` makes the configuration invalid. The other objects (the top level, `allowlist`, `compartments_rules`, each instance and feed, `taxonomies_rules`) do not restrict their members: undeclared members are accepted and ignored by the TSF. The members of `taxonomies_rules` are not required (Section 11, note 12).
+The schema is `src/config.schema.json` (`$schema` JSON Schema 2020-12). It is applied with `jsonschema.validate` and the format checker of `Draft202012Validator`. Observed validation behaviour with the evaluated jsonschema 4.24.0: the formats `ipv4`, `ipv6`, `hostname`, `uri` and `uuid` are checked. `instances`, `feeds` and `compartments_rules.can_reach` set `additionalProperties: false`: a key not matching `^[a-z0-9_]+$` makes the configuration invalid. `taxonomies_rules` sets `additionalProperties: false` and requires its three members. The other objects (the top level, `allowlist`, `compartments_rules`, each instance and feed) do not restrict their members: undeclared members are accepted and ignored by the TSF (Section 11, note 12).
 
 #### 7.3.1. Top Level
 
@@ -540,7 +541,7 @@ At import of `mispguard.py` the TOE configures logging from `logging.yaml`; mitm
 | `config.schema.json` (working directory) | JSON file | Delivered file | - | Read at every load (2-L3). |
 | `./logs/` (working directory) | directory | Writable by the TOE user | - | Location of the log file defined in `logging.yaml`. |
 
-The delivered `logging.yaml` defines: formatter `simple` `%(asctime)s - %(name)s - %(levelname)s - %(message)s`; formatter `verbose` `%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s`; handler `console` (stdout, level DEBUG, `verbose`); handler `file` (`TimedRotatingFileHandler`, level INFO, `simple`, `when: D`, `backupCount: 365`, `./logs/misp-guard.log`); logger `root` at level INFO with both handlers; `disable_existing_loggers: no`. The top level `watchdog` key is not a `dictConfig` key and is ignored: the level of the `watchdog` logger is not set by it.
+The delivered `logging.yaml` defines: formatter `simple` `%(asctime)s - %(name)s - %(levelname)s - %(message)s`; formatter `verbose` `%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s`; handler `console` (stdout, level DEBUG, `verbose`); handler `file` (`TimedRotatingFileHandler`, level INFO, `simple`, `when: D`, `backupCount: 365`, `./logs/misp-guard.log`); logger `root` at level INFO with both handlers; logger `watchdog` at level WARNING (its records propagate to the root handlers); `disable_existing_loggers: no`.
 
 ### 8.4. Actions
 
@@ -582,7 +583,7 @@ The records are written with the Python logging library by the logger `logging.g
 
 Fields are separated by ` - `. The standard output additionally holds `<function>:<line>` before the message. The JSON of I-4 is written on a single line, since its line breaks are removed. Records at DEBUG level are not emitted, the root logger level being INFO; they are not part of this interface.
 
-`<source>` is the source IP address of the client connection, followed by ` (<instance_id>)` when the source has been resolved to a declared instance during the processing of the flow. `<method>` and `<path>` are the request method and path (with query string).
+`<source>` is the source IP address of the client connection, followed by ` (<instance_id>)` when the source has been resolved to a declared instance during the processing of the flow, or, for a flow that was not classified (allowlisted, or rejected before the classification), when the address is declared in the configuration. `<method>` and `<path>` are the request method and path (with query string).
 
 mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to ... killed before connect: ...`) through the root logger; they are not TOE records. Verified with mitmdump 12.1.1: the mitmproxy records at INFO and above (e.g. `mitmproxy.proxy.server`, `mitmproxy.addons.script`) are written to the log file by the file handler of `logging.yaml`.
 
@@ -606,7 +607,7 @@ mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to
 | I-14 | INFO | `` `<feed_id>` feed cache response, passthrough`` | Feed cache response 200 forwarded. | 1.2 |
 | I-15 | INFO | ``event <uuid> removed from the `<feed_id>` feed manifest - <reason>`` | Manifest entry removed; `<reason>` is a content reason of Section 3.6. | 1.2 |
 | I-16 | INFO | ``<n> of <m> events removed from the `<feed_id>` feed manifest`` | At least one entry removed. | 1.2 |
-| I-17 | INFO | `<stage> allowed: [<method>]<path> - source: <source>` | `<stage>` is `request` or `response`; flow forwarded after full evaluation and not rejected earlier by the TSF. Not emitted for allowlisted flows. | 1.1, 1.2 |
+| I-17 | INFO | `<stage> allowed: [<method>]<path> - source: <source>` | `<stage>` is `request` or `response`; flow forwarded after full evaluation, or allowlisted flow from a declared source, and not rejected earlier by the TSF. | 1.1, 1.2 |
 | W-1 | WARNING | ``sharing group server with `all_orgs` flag found, skip X-UserOrgUUID check`` | Requesting organisation check skipped. | 1.1 |
 | E-1 | ERROR | `failed to reload config file, keeping the previous configuration: <error>` | Reload failure (Section 7.5). | 2 |
 | E-2 | ERROR | `failed to load config file: <error>` | Start-up load failure. | 2, 3 |
@@ -636,7 +637,7 @@ The records contain no event content other than: the paths (which may include UU
 |-|-|-|
 | FAU_GEN.1.1 a) start-up and shutdown of the audit functions | TSFI-3, TSFI-4 | 3-B4 (I-5), 3-B5 (I-6). |
 | FAU_GEN.1.1 c) configuration load and reload, with content | TSFI-2, TSFI-4 | 2-L9 (I-3, I-4, I-5), 2-L10 (I-1, E-17), 2-L7 (E-1, E-2), 2-L2 (E-3, E-4). |
-| FAU_GEN.1.1 c) flows forwarded | TSFI-1.1, TSFI-1.2, TSFI-4 | 1.1-Q12, 1.1-S6, 1.2-Q5, 1.2-S8 (I-17); allowlisted: 1.1-Q3, 1.1-S3 (I-7, I-8, I-9, I-10). |
+| FAU_GEN.1.1 c) flows forwarded | TSFI-1.1, TSFI-1.2, TSFI-4 | 1.1-Q12, 1.1-S6, 1.2-Q5, 1.2-S8 (I-17); allowlisted: 1.1-Q3, 1.1-S3 (I-7, I-8, I-9, I-10, I-17). |
 | FAU_GEN.1.1 c) flows rejected with reason | TSFI-1.1, TSFI-1.2, TSFI-1.4, TSFI-4 | E-11 with RSN-n, E-7, E-6. |
 | FAU_GEN.1.1 c) feed manifest entries removed | TSFI-1.2, TSFI-4 | 1.2-S6 (I-15, I-16). |
 | FAU_GEN.1.1 c) endpoint not enabled, with setting | TSFI-1.1, TSFI-1.2, TSFI-4 | E-12, E-13. |
@@ -670,7 +671,7 @@ The records contain no event content other than: the paths (which may include UU
 3. **`X-UserOrgUUID`.** Only evaluated for the response of `[GET]/events/view...`, only when the serving instance sends the header (MISP setting `Security.user_org_uuid_in_response_header`), only for entities with a `SharingGroup`. The value lives in a per flow copy of the rule set and is never written to the configuration. The organisation UUID comparison is case sensitive. A sharing group server with `all_orgs` skips the check with W-1.
 4. **Feed status codes.** Only `200` responses are evaluated; `201` to `299` are rejected (RSN-13); every other status (e.g. `3xx`, `4xx`, `5xx`) is forwarded unaltered. A redirection leads to a new request, evaluated on its own.
 5. **Feed precedence.** The feed match is performed before the allowlist and instance processing. A feed declared on the host and port of an instance, or of an allowlisted domain, takes precedence for the paths under its base path.
-6. **Allowlisted flows.** They are only checked for R1. They are recorded with I-7 / I-8 preceded by I-9 or I-10, but without the `request allowed` record, without the method and without `<source>`; the url in I-9 identifies the request.
+6. **Allowlisted flows.** They are only checked for R1. They are recorded with I-9 or I-10, I-7 / I-8 and I-17 (`request allowed` / `response allowed`, with the method, the path and the declared source instance).
 7. **Two records per exception.** A rejection resulting from an exception caught in the hooks (1.1-Q13) produces E-7 (bare reason or exception text) followed by E-11 (Section 3.6). A content rule rejection produces E-11 only. The allowlist records I-9 / I-10 are emitted at both stages of an allowlisted flow.
 8. **Response hook on TSF generated responses.** mitmproxy invokes the `response` hook for the `403` response set by the `request` hook. The flow is marked (`mispguard_blocked`) so that no `response allowed` record is emitted, but the response stage evaluation still runs: a flow rejected for R1/R3 produces a second E-7 and E-11 with the same reason; a rejected feed request produces E-9 and a second E-11; a rejected sightings PULL (C2 with `allow_sightings` disabled) produces a second E-11 with the JSON error text of the `Forbidden` body. The client receives the `403` in all cases.
 9. **Enforced proxy options.** The options of Section 6.3 are reset at every `configure` invocation, whatever the command line. Their override is recorded (I-2) and then triggers a second `configure` invocation, which performs the load.

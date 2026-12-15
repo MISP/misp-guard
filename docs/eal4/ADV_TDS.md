@@ -193,13 +193,11 @@ Solid arrows are calls or data reads; dotted arrows are exceptions propagated to
 
 ### 3.6. SS-6 Rule Engine
 
-**Description.** SS-6 comprises the `ForbiddenException` class and the 29 `check_*` methods.
+**Description.** SS-6 comprises the `ForbiddenException` class and the 28 `check_*` methods.
 
 **SFR-enforcing behaviour.** Evaluation of the content rules of R5: blocked tags, required taxonomies and allowed tags, blocked distribution levels, blocked sharing group UUIDs, membership of the `X-UserOrgUUID` organisation in the sharing group, blocked attribute types and categories, blocked object types. The rules are applied recursively to the attributes, objects, shadow attributes, event reports and analyst data (notes, opinions, relationships and their related objects). A match raises `ForbiddenException` with the reason, which becomes the reason of the audit record.
 
 **SFR-supporting behaviour.** `ForbiddenException` is the signalling mechanism of a rule match or of an authorization failure.
-
-**SFR-non-interfering behaviour.** `check_blocked_analyst_data_sharing_groups_uuids` is defined but not invoked by any module in v1.5 (its calls are commented out, MISP does not support sharing groups for analyst data).
 
 **Interactions.** Called by SS-5. The `check_*` modules call each other (composition and recursion, Section 6.6). They read only their parameters (rule set and entity); they do not access the flow nor the configuration directly, and they do not write any state. They raise `ForbiddenException`; other exceptions (e.g. `KeyError` on a missing mandatory property) propagate to the caller.
 
@@ -372,10 +370,10 @@ mitmproxy invokes the `request` and `response` hooks through the `fail_closed` w
 | **SS-3 Flow Classification** | `MISPHTTPFlow`, `get_feed`, `enrich_feed_flow`, `enrich_flow` |
 | **SS-4 Authorization** | `url_is_allowed`, `domain_is_allowed`, `src_instance_is_allowed`, `get_src_instance_id`, `get_dst_instance_id`, `can_reach_compartment`, `can_reach_dst_host_port`, `is_allowed_endpoint`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` |
 | **SS-5 Message Processing** | `process_request`, `process_response`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `process_event`, `process_shadow_attributes`, `process_galaxy_clusters`, `process_sightings`, `process_analyst_data`, `get_rules`, `get_feed_rules`, `get_event_from_message`, `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message` |
-| **SS-6 Rule Engine** | `ForbiddenException`, `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules`, `check_analyst_data_rules`, `check_analyst_relationship_rules`, `check_event_required_taxonomies`, `check_attribute_required_taxonomies`, `check_required_taxonomy_exists`, `check_required_taxonomy_tags_allowed`, `check_blocked_event_tags`, `check_blocked_event_distribution_levels`, `check_blocked_event_sharing_groups_uuids`, `check_blocked_event_report_distribution_levels`, `check_blocked_event_report_rules`, `check_blocked_attribute_tags`, `check_blocked_attribute_distribution_levels`, `check_blocked_attribute_sharing_groups_uuids`, `check_blocked_attribute_types`, `check_blocked_attribute_categories`, `check_blocked_object_distribution_levels`, `check_blocked_object_sharing_groups_uuids`, `check_sharing_group_user_org_uuid`, `check_event_sharing_groups_rules`, `check_object_sharing_groups_rules`, `check_attribute_sharing_groups_rules`, `check_blocked_object_types`, `check_blocked_galaxy_distribution_levels`, `check_blocked_analyst_data_distribution_levels`, `check_blocked_analyst_data_sharing_groups_uuids` |
+| **SS-6 Rule Engine** | `ForbiddenException`, `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules`, `check_analyst_data_rules`, `check_analyst_relationship_rules`, `check_event_required_taxonomies`, `check_attribute_required_taxonomies`, `check_required_taxonomy_exists`, `check_required_taxonomy_tags_allowed`, `check_blocked_event_tags`, `check_blocked_event_distribution_levels`, `check_blocked_event_sharing_groups_uuids`, `check_blocked_event_report_distribution_levels`, `check_blocked_event_report_rules`, `check_blocked_attribute_tags`, `check_blocked_attribute_distribution_levels`, `check_blocked_attribute_sharing_groups_uuids`, `check_blocked_attribute_types`, `check_blocked_attribute_categories`, `check_blocked_object_distribution_levels`, `check_blocked_object_sharing_groups_uuids`, `check_sharing_group_user_org_uuid`, `check_event_sharing_groups_rules`, `check_object_sharing_groups_rules`, `check_attribute_sharing_groups_rules`, `check_blocked_object_types`, `check_blocked_galaxy_distribution_levels`, `check_blocked_analyst_data_distribution_levels` |
 | **SS-7 Audit** | `logger`, `sanitize_log_input`, `SafeFormatter`, `format`, `forbidden`, `forbidden_connection`, `allowed`, `get_source` |
 
-Total: 16 + 7 + 4 + 10 + 16 + 30 + 8 = **91 modules**.
+Total: 16 + 7 + 4 + 10 + 16 + 29 + 8 = **90 modules**.
 
 The data tables initialised by the constructor of `MispGuard` are not modules; they are used as follows: `allowed_endpoints` (20 entries, R4) by `is_allowed_endpoint`; `conditional_endpoints` (4 entries, R4) by `is_allowed_conditional_endpoint`; `misp_feed_endpoints` (4 entries, R2) by `enrich_feed_flow`; the class attribute `ENFORCED_PROXY_OPTIONS` by `enforce_proxy_options`. The entries of the tables are listed in ADV_FSP.md.
 
@@ -449,7 +447,7 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 **SFR-related behaviour.**
 1. **Feed branch.** `feed = get_feed(flow)`. If `feed` is not `None`, within a `try` block: `flow = enrich_feed_flow(flow, feed)` (R1); if `is_allowed_feed_endpoint(flow)` (R2), `process_feed_request(flow)` then `allowed(flow, "request")` and return. Otherwise, after the block: ERROR record `rejecting non allowed feed request to <path>` and `forbidden(flow)` (reason `endpoint not allowed`).
 2. **Instance branch.** Else, if neither `url_is_allowed(flow)` nor `domain_is_allowed(flow)` (evaluated in that order, short-circuit), within a `try` block: `flow = enrich_flow(flow)` (R1, destination); if `can_reach_compartment(flow)` and `can_reach_dst_host_port(flow)` (R3) and (`is_allowed_endpoint(method, path)` or `is_allowed_conditional_endpoint(flow)`) (R4), then `process_request(flow)` (R4 parameters, R5) and `allowed(flow, "request")`, and return. Otherwise, after the block: ERROR record `rejecting non allowed request to <path>` and `forbidden(flow)`.
-3. **Allowlist branch.** Else (allowlisted url or domain), within a `try` block: if `src_instance_is_allowed(flow)` (R1), INFO record `request from allowed url - skipping further processing`; the request is forwarded without the evaluation of R3 to R5 (FDP_IFF.1.4) and without an `allowed` record.
+3. **Allowlist branch.** Else (allowlisted url or domain), within a `try` block: if `src_instance_is_allowed(flow)` (R1), INFO record `request from allowed url - skipping further processing` and `allowed(flow, "request")`; the request is forwarded without the evaluation of R3 to R5 (FDP_IFF.1.4).
 4. **Exceptions.** In each `try` block, a `ForbiddenException` is logged at ERROR and leads to `forbidden(flow, <exception message>)`; any other `Exception` is logged at ERROR and leads to `forbidden(flow, "unexpected error, rejecting request")`.
 5. When `process_request` rejects the flow itself (through `forbidden`), it returns normally; the subsequent `allowed` call does not write a record because `forbidden` has set the `mispguard_blocked` flag.
 
@@ -465,9 +463,10 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 | **Interactions** | Calls `get_feed`, `enrich_feed_flow`, `is_allowed_feed_endpoint`, `process_feed_response`, `url_is_allowed`, `domain_is_allowed`, `enrich_flow`, `can_reach_compartment`, `can_reach_dst_host_port`, `process_response`, `src_instance_is_allowed`, `allowed`, `forbidden`. Called by mitmproxy. |
 
 **SFR-related behaviour.**
+0. **Rejected requests.** If the flow carries the `mispguard_blocked` metadata flag, the response is the `403` set by the TOE when it rejected the request (mitmproxy invokes the `response` hook for it): return without evaluation and without record, the rejection being already recorded.
 1. **Feed branch.** As in `request`, with `process_feed_response(flow)` and `allowed(flow, "response")`; a non mediated endpoint gives `rejecting non allowed feed response from <path>` and `forbidden(flow)`.
 2. **Instance branch.** If the flow is not allowlisted: `flow = enrich_flow(flow)`; if `can_reach_compartment(flow)` and `can_reach_dst_host_port(flow)`, `process_response(flow)` and `allowed(flow, "response")`. R4 is not re-evaluated at the response stage (it was evaluated on the request). As both checks either return `True` or raise `ForbiddenException`, there is no other outcome than processing or rejection.
-3. **Allowlist branch.** `src_instance_is_allowed(flow)`, INFO record `response from allowed url - skipping further processing`; the response is forwarded without the evaluation of R5.
+3. **Allowlist branch.** `src_instance_is_allowed(flow)`, INFO record `response from allowed url - skipping further processing` and `allowed(flow, "response")`; the response is forwarded without the evaluation of R5.
 4. **Exceptions.** As in `request`, with the reason `unexpected error, rejecting response`.
 
 #### 6.1.7. `tcp_start`
@@ -1095,7 +1094,6 @@ flowchart TD
     AR --> AD
     AR --> AR
 
-    UNUSED[check_blocked_analyst_data_sharing_groups_uuids<br/>not invoked]
 ```
 
 Common properties of the `check_*` modules:
@@ -1399,15 +1397,6 @@ Common properties of the `check_*` modules:
 | **Interface** | `check_blocked_analyst_data_distribution_levels(blocked_distribution_levels: list, analyst_data: dict)`. Raises: `ForbiddenException("analyst data has blocked distribution level: <level>")`. |
 | **Interactions** | Called by `check_analyst_data_rules`, `check_analyst_relationship_rules`. |
 
-#### 6.6.31. `check_blocked_analyst_data_sharing_groups_uuids`
-
-| | |
-|-|-|
-| **Purpose** | Blocked sharing group of analyst data. |
-| **Category** | SFR-non-interfering. The module is not invoked by any module of v1.5: its two call sites, in `check_analyst_data_rules` and `check_analyst_relationship_rules`, are commented out because MISP does not support sharing groups for analyst data. It therefore has no effect on the enforcement of the SFRs. |
-| **Interface** | `check_blocked_analyst_data_sharing_groups_uuids(blocked_sharing_groups_uuids: list, analyst_data: dict)`. Raises: `ForbiddenException("analyst data has blocked sharing group uuid: <uuid>")`. |
-| **Interactions** | None (no caller). |
-
 ### 6.7. SS-7 Audit
 
 #### 6.7.1. `logger`
@@ -1419,7 +1408,7 @@ Common properties of the `check_*` modules:
 | **Interface** | Module-level variable `logger` used by all subsystems. Raises at import if `logging.yaml` is missing or invalid; mitmproxy then does not start: `mitmdump` writes `Error logged during startup, exiting...` and exits with the status `1` (verified with a missing `logging.yaml`). |
 | **Interactions** | Uses PyYAML and the Python logging library (environment); instantiates `SafeFormatter`. |
 
-**SFR-related behaviour.** With the delivered `logging.yaml`: records of level INFO and higher are written with the format `%(asctime)s - %(name)s - %(levelname)s - %(message)s` to `./logs/misp-guard.log` (daily rotation); records of level DEBUG and higher are written to the standard output with a verbose format. The date and time are provided by the operating system.
+**SFR-related behaviour.** With the delivered `logging.yaml`: records of level INFO and higher are written with the format `%(asctime)s - %(name)s - %(levelname)s - %(message)s` to `./logs/misp-guard.log` (daily rotation); records of level DEBUG and higher are written to the standard output with a verbose format; the `watchdog` logger is limited to WARNING and higher. The date and time are provided by the operating system.
 
 #### 6.7.2. `sanitize_log_input`
 
@@ -1489,7 +1478,7 @@ Behaviour: if the record has arguments, each is converted to a string and saniti
 |-|-|
 | **Purpose** | Builds the subject identity of a record. |
 | **Category** | SFR-enforcing (FAU_GEN.1.2 subject identity). |
-| **Interface** | `get_source(flow: http.HTTPFlow) -> str`. Returns the source IP address of the client connection, followed by ` (<instance id>)` when the flow has a `src_instance_id`. Raises: none. |
+| **Interface** | `get_source(flow: http.HTTPFlow) -> str`. Returns the source IP address of the client connection, followed by ` (<instance id>)` when the flow has a `src_instance_id` or, for a flow that was not classified (allowlisted, or rejected before the classification), when the address is declared in `instances_host_mapping`. Raises: none. |
 | **Interactions** | Called by `forbidden`, `forbidden_connection`, `allowed`. |
 
 ## 7. Mapping of TSFIs to Modules
@@ -1519,7 +1508,7 @@ The SFRs are defined in ST.md Section 6.
 | **FDP_IFF.1.2 R2** feed | SS-3, SS-4 | `get_feed`, `enrich_feed_flow`, `is_allowed_feed_endpoint`, `MispGuard` (`misp_feed_endpoints`) |
 | **FDP_IFF.1.2 R3** compartment | SS-3, SS-4 | `get_dst_instance_id`, `can_reach_dst_host_port`, `can_reach_compartment`, `enrich_flow` |
 | **FDP_IFF.1.2 R4** endpoint | SS-4, SS-5 | `is_allowed_endpoint`, `is_allowed_conditional_endpoint`, `process_request` (`minimal`, `published`), `MispGuard` (`allowed_endpoints`, `conditional_endpoints`) |
-| **FDP_IFF.1.2 R5** content | SS-5, SS-6 | `process_request`, `process_response`, `process_feed_response`, `process_event`, `process_shadow_attributes`, `process_galaxy_clusters`, `process_analyst_data`, `get_rules`, `get_feed_rules`, all `check_*` modules except `check_blocked_analyst_data_sharing_groups_uuids` |
+| **FDP_IFF.1.2 R5** content | SS-5, SS-6 | `process_request`, `process_response`, `process_feed_response`, `process_event`, `process_shadow_attributes`, `process_galaxy_clusters`, `process_analyst_data`, `get_rules`, `get_feed_rules`, all `check_*` modules |
 | **FDP_IFF.1.3** manifest | SS-5, SS-6 | `process_feed_manifest`, `check_event_level_rules` |
 | **FDP_IFF.1.4** allowlists | SS-1, SS-4 | `request`, `response`, `url_is_allowed`, `domain_is_allowed`, `src_instance_is_allowed` |
 | **FDP_IFF.1.5** explicit deny | SS-1, SS-2, SS-5, SS-7 | `server_connect` (upstream connections), `process_feed_response` (feed status), `get_event_from_message`, `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message`, `request`, `response` (unparsable or unevaluable messages), `enforce_proxy_options`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message` (non HTTP traffic), `forbidden`, `fail_closed`, `reject_after_error` (any message whose evaluation fails unexpectedly) |
@@ -1533,4 +1522,4 @@ The SFRs are defined in ST.md Section 6.
 |-|-|-|
 | SFR-enforcing | 77 | All modules not listed below. |
 | SFR-supporting | 13 | `addons`, `load`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `MISPHTTPFlow`, `process_feed_request`, `process_sightings`, `ForbiddenException`, `sanitize_log_input`, `SafeFormatter`, `format` |
-| SFR-non-interfering | 1 | `check_blocked_analyst_data_sharing_groups_uuids` |
+| SFR-non-interfering | 0 | - |

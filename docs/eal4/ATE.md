@@ -126,7 +126,7 @@ Hosts and addresses used as undeclared stimuli: source addresses `90.0.0.1`, `99
 
 | Item | Value |
 |-|-|
-| Operating system | Linux (x86_64) [TO CONFIRM: distribution and version of the evaluation host] |
+| Operating system | Ubuntu 24.04.5 LTS (x86_64) for the developer run of Section 4; the continuous integration runs on `ubuntu-latest` |
 | Python | 3.12.3 (local run); CI matrix Python 3.12 and 3.13 (`.github/workflows/test.yml`) |
 | mitmproxy | 12.1.1 (locked in `src/requirements.txt`) |
 | Other TOE dependencies | As locked with hashes in `src/requirements.txt` (generated with `pip-compile --generate-hashes` from `src/requirements.in`), e.g. `jsonschema` 4.24.0, `watchdog` 6.0.0 |
@@ -186,7 +186,7 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-06 | `test_sync_auth_key_refresh_other_user_is_blocked` | 1 | 1.1 | Only the key of `me` can be renewed. | `[POST]instance1-comp1.com/users/resetauthkey/1`. | `403`; `rejecting non allowed request to /users/resetauthkey/1`; `RB... - endpoint not allowed`. |
 | T-07 | `test_sightings_are_blocked_if_not_enabled` | 3 | 1.1 | Sightings endpoints rejected when `allow_sightings` is not enabled. | `[POST]instance2-comp1.com<path>`, body `[]`, source 10.0.0.1, for `<path>` = `/sightings/bulkSaveSightings/[UUID]`, `/sightings/restSearch/event`, `/sightings/filterSightingUuidsForPush/[UUID]`. | `403`; `` endpoint <path> is not enabled for instance instance_1_2, set `allow_sightings: true` to allow it ``; `RB[POST]<path> - endpoint not allowed`. |
 | T-08 | `test_allowed_domain_from_unknown_src_is_blocked` | 1 | 1.1 | Allowlisted domain does not exempt from source verification. | `[GET]snort-org-site.s3.amazonaws.com:443/torlist/?exit`, source 123.123.123.123. | `403`; `RB[GET]/torlist/?exit - source host 123.123.123.123 does not exist in instances hosts mapping`. |
-| T-09 | `test_allowed_domain_from_known_src_is_allowed` | 1 | 1.1 | Allowlisted domain from a declared source is forwarded unprocessed. | `[GET]snort-org-site.s3.amazonaws.com:443/test.txt`, source 20.0.0.2, response `200`; `request` then `response`. | `200`; `domain snort-org-site.s3.amazonaws.com was allowed by the allowlist`; `request from allowed url - skipping further processing`; `response from allowed url - skipping further processing`. |
+| T-09 | `test_allowed_domain_from_known_src_is_allowed` | 1 | 1.1 | Allowlisted domain from a declared source is forwarded unprocessed. | `[GET]snort-org-site.s3.amazonaws.com:443/test.txt`, source 20.0.0.2, response `200`; `request` then `response`. | `200`; `domain snort-org-site.s3.amazonaws.com was allowed by the allowlist`; `request from allowed url - skipping further processing`; `response from allowed url - skipping further processing`; `request allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)` and `response allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)`. |
 | T-10 | `test_allowed_url_from_unknown_src_is_blocked` | 1 | 1.1 | Allowlisted url does not exempt from source verification. | `[GET]www.dan.me.uk:443/torlist/?exit`, source 123.123.123.123. | `403`; `RB[GET]/torlist/?exit - source host 123.123.123.123 does not exist in instances hosts mapping`. |
 | T-11 | `test_allowed_url_from_known_src_is_allowed` | 1 | 1.1 | Allowlisted url from a declared source is forwarded unprocessed. | Same url, source 20.0.0.2, response `200`. | `200`; `url http://www.dan.me.uk:443/torlist/?exit was allowed by the allowlist`; both `... from allowed url - skipping further processing` records. |
 | T-12 | `test_pull_event_head_passthrough` | 1 | 1.1 | `[HEAD]/events/view/[UUID]` is mediated and its response passed through. | `[HEAD]instance1-comp1.com/events/view/[UUID]`, source 20.0.0.2, response `200`. | `200` (no log assertion). |
@@ -240,8 +240,10 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-60 | `test_shutdown_is_logged` | 1 | 3, 4 | Shutdown recorded; a normal exit does not trigger the unload protection. | `done()` in a mitmproxy test context whose `should_exit` is set. | `MispGuard shutting down`; no `MispGuard unloaded while mitmproxy is running` record. |
 | T-61 | `test_config_reload` | 1 | 2, 4 | Reload of a modified configuration; invalid modification rejected while the previous one stays enforced; the directory of the file is watched. | Configure from a temporary copy; set `feeds.feed_1.allow_caching` to `true` and call `config_watcher.reload_if_changed(path)`; then write `{"instances": {}}` and call it again; then delete the file and call it again. | `mg.watched_dir` is the temporary directory; `allow_caching` is `false`, then `true`; after the invalid write `failed to reload config file, keeping the previous configuration`, `allow_caching` still `true` and `instance_1_1` still in `instances_host_mapping`; after the deletion no exception, `failed to read config file <path>, keeping the previous configuration` and `allow_caching` still `true`. |
 | T-62 | `test_unloading_the_addon_stops_mitmproxy` | 2 | 3, 4 | When mitmproxy unloads the addon without exiting (modified `mispguard.py`), the addon stops mitmproxy; not when mitmproxy is exiting. | `stop_proxy_if_unloaded()` in a mitmproxy test context, `master.shutdown` replaced by a recorder; `should_exit` not set, then set. | Not set: `shutdown` called once and record `MispGuard unloaded while mitmproxy is running`; set: no call, no record. |
+| T-63 | `test_response_to_a_rejected_request_is_not_evaluated` | 1 | 1.1, 4 | The `403` set by the TSF when it rejects a request is not evaluated again by the `response` hook; the rejection is recorded once, with the declared source instance although the flow was not classified. | `[GET]unknown.example:443/events/view/1` from 10.0.0.1; `request` then `response`. | `403`; a single `request blocked:` record, `request blocked: [GET]/events/view/1 - destination host unknown.example does not exist in instances hosts mapping - source: 10.0.0.1 (instance_1_1)`; no `response allowed`. |
+| T-64 | `test_watchdog_logger_level` | 1 | 4 | `logging.yaml` sets the level of the `watchdog` logger. | Level of `logging.getLogger("watchdog")` after the import of the addon. | `WARNING`. |
 
-Total: 62 test functions, 188 test cases.
+Total: 64 test functions, 190 test cases.
 
 ### 3.3. Data Driven Scenario Families
 
@@ -275,7 +277,7 @@ These observations do not invalidate any result; they qualify the coverage claim
 | O-02 | `test_push_scenarios.json` contains two identical scenarios named `push_edit_event_blocked_attribute_tags` (pytest ids `...tags0` and `...tags1`), and `push_edit_event_blocked_object_attribute_tags` uses the fixture `test_event_blocked_attribute_tags.json` (an attribute, not an object attribute). `push_new_event_blocked_distribution` duplicates `push_new_event_blocked_event_distribution`. | The edit of an event with a blocked object-attribute tag is not exercised. See R-02. |
 | O-03 | `push_new_event_blocked_object_attribute_type` uses `test_event_blocked_attribute_type.json` (attribute, not object attribute); there is no `push_new_event_blocked_attribute_type` scenario. | The PUSH of an event with a blocked object-attribute type is not exercised (it is for PULL). See R-02. |
 | O-04 | `pull_analyst_note_non-blocked` requests `/analyst_data/index/Opinion/...` with a note fixture. The content is evaluated (the TSF selects the rule by the message content), but the compliant `Note` endpoint itself is only exercised by the blocked scenario. The scenario name `pull_galaxy_blocked_distribution_evel` contains a typographical error. | Minor; see R-02. |
-| O-05 | The allowed scenarios (empty `expected_logs`) assert only the status code. A rejection at the `request` stage also produces `403`, so the status code alone does demonstrate that the flow was not rejected; but the `request allowed` / `response allowed` records are only asserted on a feed flow (T-58). | Allowed records of instance flows not asserted; see R-15. |
+| O-05 | The allowed scenarios (empty `expected_logs`) assert only the status code. A rejection at the `request` stage also produces `403`, so the status code alone does demonstrate that the flow was not rejected; but the `request allowed` / `response allowed` records are only asserted on a feed flow (T-58) and an allowlisted flow (T-09). | Allowed records of instance flows not asserted; see R-15. |
 | O-06 | The test logs are captured with `caplog`, whose handler does not use the `SafeFormatter` installed by the TSF on the handlers of `logging.yaml`. | No test can currently observe the control character removal; see G-22 and R-16. |
 | O-07 | Resolved: `pytest-cov` is part of the locked test tools and the `coverage` job of the continuous integration enforces a minimum line coverage of 85 %. On 2026-12-15 the suite covers 89.5 % of the lines of `src/mispguard.py` (832 statements, 87 not executed). Branch coverage is not measured. | Line coverage is a complement to, not a substitute for, the coverage analysis of Section 5. |
 
@@ -284,19 +286,19 @@ These observations do not invalidate any result; they qualify the coverage claim
 | Item | Value |
 |-|-|
 | Date of execution | 2026-12-15 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `8512cfa` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v1.5` before release] |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `c0e03d4` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v1.5` before release] |
 | Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), mitmproxy 12.1.1 |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
-| Collected | 188 test cases (62 test functions) |
-| Passed | 188 |
+| Collected | 190 test cases (64 test functions) |
+| Passed | 190 |
 | Failed / errors / skipped | 0 / 0 / 0 |
 | Warnings | 3 `DeprecationWarning` from third party packages (`pyasn1` `tagMap`/`typeMap`; `passlib` use of the `crypt` module), unrelated to the TSF |
-| Duration | 2.03 s |
+| Duration | 3.57 s |
 
 Summary line of the run:
 
 ```
-======================= 188 passed, 3 warnings in 2.03s ========================
+======================= 190 passed, 3 warnings in 3.57s ========================
 ```
 
 Actual results per test:
@@ -306,7 +308,7 @@ Actual results per test:
 | T-01 to T-49 | 67 | As in Section 3.2 | All PASSED |
 | T-50 `test_rules_pull` | 39 | As in Appendix A.1 | All PASSED |
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
-| T-52 to T-62 | 14 | As in Section 3.2 | All PASSED |
+| T-52 to T-64 | 16 | As in Section 3.2 | All PASSED |
 
 Since every assertion holds, the actual result of each test case is identical to its expected result. The complete verbose output of the run (one line per test case) is retained as evidence with the evaluation deliverables [TO CONFIRM: location of the archived output, e.g. ATE evidence file of the EAL 4 set]. The run on the CI matrix (Python 3.12 and 3.13) is recorded by the GitHub Actions workflow `test` [TO CONFIRM: run identifiers].
 
@@ -324,13 +326,13 @@ For each TSFI, the parameters, actions, results and error messages described in 
 
 | TSFI | Tests | Behaviours analysed | Covered | Partial | Gap |
 |-|-|-|-|-|-|
-| TSFI-1.1 Instance HTTP flows | T-01 to T-17, T-21, T-45, T-50 to T-54 | 55 | 38 | 5 | 12 |
+| TSFI-1.1 Instance HTTP flows | T-01 to T-17, T-21, T-45, T-50 to T-54, T-63 | 57 | 40 | 5 | 12 |
 | TSFI-1.2 Feed HTTP flows | T-21, T-25 to T-48, T-58, T-59 | 27 | 20 | 1 | 6 |
 | TSFI-1.3 Upstream connections | T-22, T-49 | 7 | 3 | 0 | 4 |
 | TSFI-1.4 Non-HTTP traffic | T-18 to T-20 | 8 | 4 | 2 | 2 |
 | TSFI-2 Configuration file | T-23, T-55 to T-57, T-61 | 15 | 6 | 4 | 5 |
 | TSFI-3 Start-up | T-23, T-55 to T-57, T-60, T-62, every test through `load_mispguard()` | 9 | 4 | 3 | 2 |
-| TSFI-4 Audit records | all | 33 | 21 | 3 | 9 |
+| TSFI-4 Audit records | all | 35 | 23 | 3 | 9 |
 
 The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, but **not every TSFI is fully tested**: the requirement of ATE_COV.2 that all TSFIs be completely tested is not yet met, the remaining gaps are listed in Section 5.9 and the tests to close them in Section 7.
 
@@ -425,6 +427,8 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 52 | Host in `allowlist.domains` exempted for any path and any port: `domain <host> was allowed by the allowlist` | T-09 (one path, port 443) | Partial |
 | 53 | Allowlisted request from an undeclared source rejected | T-08, T-10 (`request` hook) | Covered |
 | 54 | Allowlisted **response** towards an undeclared source rejected | — | Gap G-12 |
+| 56 | Allowlisted flows recorded as allowed: `request allowed` / `response allowed` with the method, the path and the declared source instance | T-09 | Covered |
+| 57 | Response to a request rejected by the TSF (its own `403`) not evaluated again; a single rejection record | T-63 | Covered |
 
 ### 5.4. TSFI-1.2 Feed HTTP Flows
 
@@ -531,7 +535,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 6 | `failed to reload config file, keeping the previous configuration: <error>` | T-61 | Covered |
 | 7 | `config file <file> not found, keeping the previous configuration` | — | Gap G-19 |
 | 8 | `MispGuard shutting down` | T-60 | Covered |
-| 9 | `request allowed: [METHOD]PATH - source: <source>` / `response allowed: ...` | T-58 (feed flow only) | Partial (O-05) |
+| 9 | `request allowed: [METHOD]PATH - source: <source>` / `response allowed: ...` | T-58 (feed flow), T-09 (allowlisted flow) | Partial (O-05: instance flows) |
 | 10 | `received request - [METHOD]PATH` | T-04 | Covered |
 | 11 | `received feed request - [METHOD]PATH` | T-25, T-38, T-41 | Covered |
 | 12 | `url <url> was allowed by the allowlist`, `domain <host> was allowed by the allowlist` | T-11, T-09 | Covered |
@@ -556,6 +560,8 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested, b
 | 30 | `invalid configuration: <message> (at: <path>)` for the required keys, identifier pattern, host name and URI formats | T-23 | Covered |
 | 32 | `MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic` | T-62 (and its absence at a normal exit, T-60) | Covered |
 | 33 | `failed to read config file <file>, keeping the previous configuration: <error>` | T-61 | Covered |
+| 34 | `- source: <ip> (<instance>)` suffix for flows that were not classified (allowlisted, or rejected before the classification) from a declared source | T-09, T-63 | Covered |
+| 35 | Level of the `watchdog` logger (WARNING) | T-64 | Covered |
 
 ### 5.9. Coverage Gaps
 
@@ -604,6 +610,7 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `configure` entry invoked at start-up and on option change | All; T-18 (option change) | Covered |
 | `request` dispatch: feed, then allowlist, then instance processing | T-25 to T-48 (feed), T-08 to T-11 (allowlist), T-01 to T-17, T-50, T-51 (instance); T-45 (feed host, non-feed path falls to instance processing) | Covered |
 | `response` dispatch, same order | T-09, T-11, T-13, T-25 to T-38, T-46 to T-48, T-50 to T-54 | Covered |
+| `response` skips the `403` set by the TSF on a rejected request | T-63 | Covered |
 | Default deny: a flow not matching any allowed path is rejected (`rejecting non allowed ...`) | T-03, T-06, T-39, T-42, T-43 | Covered |
 | `fail_closed` on `request` and `response`: an exception escaping the hook is recorded and the flow rejected with `403` and a `request blocked` record (`reject_after_error` calling `forbidden` of SS-7) | T-21 | Covered |
 | `fail_closed` on `server_connect`: connection refused | T-22 | Covered |
@@ -691,7 +698,6 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `check_blocked_*_sharing_groups_uuids` (event, attribute, object) | PL-1, PS-1, PL-4 | Covered (letter case: Partial) |
 | `check_sharing_group_user_org_uuid`, `check_*_sharing_groups_rules` | T-52 to T-54 | Partial (G-09: member organisation) |
 | `check_blocked_attribute_types`, `check_blocked_attribute_categories`, `check_blocked_object_types` | PL-1, PS-1, PL-4, T-31, T-35, T-37 | Covered |
-| `check_blocked_analyst_data_sharing_groups_uuids` | Not called by the TSF (call commented out; MISP provides no sharing group UUID for analyst data) | Not applicable |
 
 ### 6.7. SS-7 Audit
 
@@ -701,8 +707,8 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `sanitize_log_input`, `SafeFormatter` | — | Gap (G-22) |
 | `forbidden`: record and `403` response; `mispguard_blocked` metadata preventing an `allowed` record | All rejection tests; T-59 | Covered |
 | `forbidden_connection` | T-19, T-20 | Covered |
-| `allowed` | T-58 | Partial (O-05) |
-| `get_source` with an instance identifier | T-16, T-17, T-58, T-59 | Covered |
+| `allowed` | T-58, T-09 | Partial (O-05) |
+| `get_source` with an instance identifier (classified flow, or declared source of a flow not classified) | T-16, T-17, T-58, T-59, T-09, T-63 | Covered |
 | `get_source` without an instance identifier | — | Gap (G-24) |
 
 ### 6.8. Depth Gaps per Subsystem

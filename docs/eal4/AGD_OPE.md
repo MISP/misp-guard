@@ -37,6 +37,8 @@ If the configuration file cannot be read when a change is notified (e.g. while i
 
 Stop MISP Guard before replacing `mispguard.py` (e.g. with `git pull` or `git checkout`), then verify the delivery and start it again. mitmproxy reloads a modified script while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`) so that no flow is forwarded while the TSF is not loaded. Until it is restarted, the MISP instances cannot synchronize.
 
+The upgrade from v1.x is a major version change: its breaking changes and steps, including a check of the configuration against the new schema, are in the section "Upgrading to v2.0" of the `README.md` at the tag `v2.0`.
+
 ## 4. Reviewing the Logs (OE.AUDIT)
 
 The log file is a text file that can be reviewed with standard tools, for example:

@@ -340,6 +340,64 @@ Done, outgoing MISP sync requests will be inspected and dropped according to the
 
 > NOTE: add `-v` to `mitmdump` to increase verbosity and display debug logs.
 
+### Upgrading to v2.0
+v2.0 is a major version: a v1.x installation may not start, or may behave differently, after the upgrade. Read the changes below, then follow the steps.
+
+#### Breaking changes
+* **Python 3.12 or newer is required.** The dependencies are pinned to the evaluated versions (mitmproxy 12.1.1, jsonschema 4.24.0, PyYAML 6.0.2, watchdog 6.0.0), and mitmproxy 12.1.1 does not support older Python versions.
+* **Dependencies are installed with hash checking.** `requirements.txt` holds the hashes of every package: `pip` refuses any package whose hash differs, for example one rebuilt by a private mirror.
+* **The configuration schema is stricter.** A configuration that does not validate is refused: MISP Guard does not start, and a modified configuration is not applied (the previous one is kept). Configurations accepted by v1.x can fail because:
+  * `allowlist.urls`, `allowlist.domains`, `compartments_rules.can_reach` and the three members `required_taxonomies`, `allowed_tags` and `blocked_tags` of every `taxonomies_rules` are now required (an empty list or object is enough);
+  * the names of the instances, feeds and compartments must match `^[a-z0-9_]+$` (lower case letters, digits and `_`), and unknown keys are refused in `instances`, `feeds`, `compartments_rules` and `taxonomies_rules`;
+  * the entries of `allowlist.urls` must be absolute URLs (with the scheme, e.g. `https://`), and those of `allowlist.domains` valid host names.
+* **Non HTTP traffic is blocked.** Raw TCP, UDP and WebSocket traffic is refused and recorded. MISP Guard resets the mitmproxy options that would relay traffic without inspecting it (`rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts`) at start-up and at every configuration change, and records `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` when it overrides one.
+* **Flows are rejected on internal errors.** A request or response whose evaluation fails with an unexpected error is now rejected with a `403` (`unexpected error in the <hook> hook, rejecting: ...`), where v1.x forwarded it.
+* **Modifying `mispguard.py` while MISP Guard runs stops the proxy.** mitmproxy reloads a modified script; MISP Guard now stops mitmproxy (exit status 0) instead of letting it forward traffic without the addon. Stop MISP Guard before updating its files, and configure your service manager to restart it in any case (e.g. systemd `Restart=always`), not only on failure.
+* **Log records.** Flows that pass every check are now recorded (`request allowed: [<method>]<path> - source: <source>`, and `response allowed: ...`), each rejection produces a single `request blocked` record, and new error records are written for non HTTP traffic and internal errors. Check the alerts and parsers of your log monitoring system.
+
+#### Upgrade steps
+1. Check that Python 3.12 or newer is installed: `python3.12 --version`.
+2. Stop MISP Guard.
+3. Fetch the release and verify its signature, as described in the [preparative procedures](docs/eal2/AGD_PRE.md):
+    ```bash
+    $ git fetch --tags
+    $ git tag -v v2.0
+    $ git checkout v2.0
+    ```
+4. Recreate the virtual environment and install the locked dependencies:
+    ```bash
+    $ cd src/
+    $ rm -rf .venv
+    $ python3.12 -m venv .venv
+    $ source .venv/bin/activate
+    $ pip3 install -r requirements.txt
+    ```
+5. Check your configuration against the new schema, and correct it until no error is reported:
+    ```bash
+    $ python3 -c '
+    import json, sys
+    from jsonschema import Draft202012Validator
+    schema = json.load(open("config.schema.json"))
+    config = json.load(open(sys.argv[1]))
+    validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    errors = list(validator.iter_errors(config))
+    for error in errors:
+        print("/".join(map(str, error.absolute_path)) or "(root)", "-", error.message)
+    print("%d error(s)" % len(errors))
+    sys.exit(1 if errors else 0)
+    ' config.json
+    ```
+    For example:
+    ```
+    allowlist - 'domains' is a required property
+    allowlist/urls/0 - 'example.org/x' is not a 'uri'
+    instances - 'Bad-Name' does not match any of the regexes: '^[a-z0-9_]+$'
+    3 error(s)
+    ```
+6. Remove from the `mitmdump` command line or service definition the options that relayed non HTTP traffic (`--ignore-hosts`, `--allow-hosts`, `--tcp-hosts`, `--rawtcp`, `--set udp_hosts=...`, `--set websocket=true`): they are overridden.
+7. Start MISP Guard and check its log: `configuration loaded` and `MispGuard initialized` must be recorded, without `failed to load config file`.
+8. Run a pull or push from a connected MISP instance and check the `request allowed` and `request blocked` records.
+
 ### Testing
  ```
  $ cd src/

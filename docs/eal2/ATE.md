@@ -3,8 +3,8 @@
 | | |
 |-|-|
 | **Document** | Tests (ATE_COV.1, ATE_FUN.1, ATE_IND.2) |
-| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
@@ -52,7 +52,7 @@ In this developer evaluation the tests were executed by the developer. An indepe
 
 ## 6. Detailed logs of test cases executed
 
-The evidence below was produced by running `pytest -v` from the `src/` directory of the repository, on the evaluated configuration of [ST.md](ST.md) Section 3.1, following Section 2. The local paths of the environment where it was executed have been replaced by a generic path. It has to be regenerated on the commit tagged `v1.5` before the release.
+The evidence below was produced by running `pytest -v` from the `src/` directory of the repository, on the evaluated configuration of [ST.md](ST.md) Section 3.1, following Section 2. The local paths of the environment where it was executed have been replaced by a generic path. It has to be regenerated on the commit tagged `v2.0` before the release.
 
 ```
 ============================= test session starts ==============================

@@ -4,7 +4,7 @@
 |-|-|
 | **Document** | Life-Cycle Support (ALC_CMC.4, ALC_CMS.4, ALC_DEL.1, ALC_DVS.1, ALC_LCD.1, ALC_TAT.1, ALC_FLR.2) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
@@ -16,7 +16,7 @@ This document describes the life-cycle of MISP Guard: configuration management (
 The configuration management (CM) system is Git, with the repository https://github.com/MISP/misp-guard hosted on GitHub as the reference repository. GitHub also provides the pull requests (change review records), the continuous integration (GitHub Actions) and the code scanning (CodeQL). Security flaws are tracked in the internal issue tracker of CIRCL (Section 7).
 
 ### 1.2. Unique Identification
-- **TOE**: each release is identified by a signed annotated tag `vX.Y` or `vX.Y.Z` and the commit it points to. The evaluated TOE is MISP Guard v1.5, tag `v1.5` ([TO CONFIRM: commit of tag `v1.5`]).
+- **TOE**: each release is identified by a signed annotated tag `vX.Y` or `vX.Y.Z` and the commit it points to. The evaluated TOE is MISP Guard v2.0, tag `v2.0` ([TO CONFIRM: commit of tag `v2.0`]).
 - **Configuration items**: each configuration item (Section 2) is identified by its path in the repository and the commit of the tag; Git identifies the content of every file by its hash, so two different contents cannot have the same identification.
 - **Evidence**: each document of `docs/eal4/` states its version and date in its header and is identified, like the TOE, by its path and the commit.
 - **Dependencies**: each third party package is identified by its name, version and the SHA-256 hashes of its distribution files in `src/requirements.txt`.
@@ -105,15 +105,15 @@ The third party dependencies (mitmproxy, jsonschema, PyYAML, watchdog and their 
 The development tools are identified in Section 6.
 
 ## 3. Delivery (ALC_DEL.1)
-- The TOE is delivered from the GitHub repository over HTTPS. The release is the content of the repository at the tag `v1.5`.
-- The release tags are signed with OpenPGP. The tag `v1.5` must be verified before installation:
+- The TOE is delivered from the GitHub repository over HTTPS. The release is the content of the repository at the tag `v2.0`.
+- The release tags are signed with OpenPGP. The tag `v2.0` must be verified before installation:
   ```
   $ git clone https://github.com/MISP/misp-guard.git
   $ cd misp-guard
-  $ git tag -v v1.5
-  $ git checkout v1.5
+  $ git tag -v v2.0
+  $ git checkout v2.0
   ```
-  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v1.5`. The fingerprint is to be published on the CIRCL website, independently of the repository (Section 8).
+  `git tag -v` must report a good signature from the key with the fingerprint `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`, obtained from a trusted source, otherwise the delivery must not be used. The same key signed `v1.4` and signs `v2.0`. The fingerprint is to be published on the CIRCL website, independently of the repository (Section 8).
 - The dependencies are delivered by the Python Package Index; their integrity is verified by `pip` against the hashes of `src/requirements.txt`, which is itself part of the verified tag.
 - Container images published by other projects are not part of the delivery of the TOE.
 
@@ -190,5 +190,5 @@ The users are informed of the corrective actions through the security advisories
 | `.github/CODEOWNERS` merged into `main`. | 1.5 |
 | Write access only through the team `misp-guard-maintainers`, admin role limited; list of its members for the ITSEF. | 1.5 |
 | Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
-| Commit of the tag `v1.5`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
+| Commit of the tag `v2.0`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
 | Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

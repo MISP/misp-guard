@@ -4,7 +4,7 @@
 |-|-|
 | **Document** | Operational User Guidance (AGD_OPE.1) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 

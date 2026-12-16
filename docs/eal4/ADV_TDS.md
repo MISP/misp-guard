@@ -3,7 +3,7 @@
 | | |
 |-|-|
 | **Document name** | TOE Design (ADV_TDS.3 Basic modular design) |
-| **TOE** | MISP Guard v1.5 |
+| **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL |
@@ -33,7 +33,7 @@ The modular decomposition of this document is therefore made **at function level
 - the module-level statements that are not inside a class or function are described as two modules named after the variable they define: `logger` (logging set-up) and `addons` (addon registration);
 - every class and function of `src/mispguard.py` is allocated to exactly one subsystem.
 
-A refactoring of `src/mispguard.py` into several Python modules is recommended (e.g. configuration, flow classification, authorization, message processing, rule engine, audit). This refactoring has **not** been performed for v1.5. The subsystems of this document anticipate that structure. If the refactoring is performed, this document (in particular Sections 5 to 8) and ADV_IMP.md must be updated to the new structure, and the module identifiers may change.
+A refactoring of `src/mispguard.py` into several Python modules is recommended (e.g. configuration, flow classification, authorization, message processing, rule engine, audit). This refactoring has **not** been performed for v2.0. The subsystems of this document anticipate that structure. If the refactoring is performed, this document (in particular Sections 5 to 8) and ADV_IMP.md must be updated to the new structure, and the module identifiers may change.
 
 ### 1.3. Conventions
 

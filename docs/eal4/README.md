@@ -4,7 +4,7 @@
 |-|-|
 | **Document version** | 1.0 (draft) |
 | **Date** | 2026-12-16 |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Claim** | CC:2022, EAL 4 augmented with ALC_FLR.2 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 | **Nature** | Developer evidence prepared for an evaluation by an accredited evaluation facility (ITSEF). Not an evaluation result and not a certificate. |
@@ -13,7 +13,7 @@
 
 | Version | Date | Author | Changes |
 |-|-|-|-|
-| 1.0 (draft) | 2026-12-15 | CIRCL | First version of the EAL 4 evidence, derived from revision 1.5 of the EAL 2 evaluation ([docs/eal2/](../eal2/README.md)). |
+| 1.0 (draft) | 2026-12-15 | CIRCL | First version of the EAL 4 evidence, derived from revision 2.0 of the EAL 2 evaluation ([docs/eal2/](../eal2/README.md)). |
 
 ## 1. Purpose
 

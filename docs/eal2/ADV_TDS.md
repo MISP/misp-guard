@@ -3,8 +3,8 @@
 | | |
 |-|-|
 | **Document** | TOE Design (ADV_TDS.1) |
-| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 

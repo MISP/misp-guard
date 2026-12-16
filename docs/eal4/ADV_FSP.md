@@ -3,7 +3,7 @@
 | | |
 |-|-|
 | **Document** | Functional Specification (ADV_FSP.4) |
-| **TOE** | MISP Guard v1.5 |
+| **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
@@ -12,7 +12,7 @@
 
 ### 1.1. Purpose and Scope
 
-This document is the complete functional specification of MISP Guard v1.5, written to meet the ADV_FSP.4 requirements of CC:2022 Part 3 and their CEM:2022 work units. For every TSF interface (TSFI) it states:
+This document is the complete functional specification of MISP Guard v2.0, written to meet the ADV_FSP.4 requirements of CC:2022 Part 3 and their CEM:2022 work units. For every TSF interface (TSFI) it states:
 
 - the purpose of the interface and its method of use;
 - every parameter, with its type, allowed values, default and effect;
@@ -21,7 +21,7 @@ This document is the complete functional specification of MISP Guard v1.5, writt
 
 It also categorises each TSFI (Section 2) and traces every SFR element to the TSFIs (Section 10).
 
-The TSF is implemented in one module, `src/mispguard.py`. Every statement in this document has been checked against that module, against `src/config.schema.json` and against `src/logging.yaml` at the tag `v1.5`. Where a behaviour depends on mitmproxy (outside the TOE) and could not be determined from the TOE code alone, it is marked `[TO CONFIRM: ...]`.
+The TSF is implemented in one module, `src/mispguard.py`. Every statement in this document has been checked against that module, against `src/config.schema.json` and against `src/logging.yaml` at the tag `v2.0`. Where a behaviour depends on mitmproxy (outside the TOE) and could not be determined from the TOE code alone, it is marked `[TO CONFIRM: ...]`.
 
 ### 1.2. Related Documents
 
@@ -679,7 +679,7 @@ The records contain no event content other than: the paths (which may include UU
 9. **Enforced proxy options.** The options of Section 6.3 are reset at every `configure` invocation, whatever the command line. Their override is recorded (I-2) and then triggers a second `configure` invocation, which performs the load.
 10. **`MispGuard initialized`** (I-5) is emitted at every successful load, including reloads; the start-up is identified by the first I-5 after a process start, or by the absence of a preceding I-1.
 11. **Two levels of fail closed.** Exceptions raised during the flow evaluation are handled inside the hooks and recorded as E-7 then E-11 with RSN-18/RSN-19. Exceptions escaping a hook (for example in the feed selection, the allowlist comparisons or the rejection itself) are handled by the `fail_closed` decorator: E-14 is recorded, then, for the `request` and `response` hooks, the flow is rejected (`403`) and E-11 is recorded with the same reasons RSN-18 / RSN-19, so a log review by `request blocked` finds these rejections too; E-14 distinguishes them from E-7 by naming the hook and the exception. For `server_connect` (connection refused) and the TCP, UDP and WebSocket hooks (message emptied or dropped), E-14 is the only record. A `403` set by the `request` hook through this path is again presented to the `response` hook (note 8).
-12. **Schema coverage.** Every member read unconditionally by the code is required by the schema, including the members `required_taxonomies`, `allowed_tags` and `blocked_tags` of `taxonomies_rules` (required since v1.5; other members are not accepted in `taxonomies_rules`). Members undeclared by the schema inside an instance, a feed, `allowlist`, `compartments_rules` or at the top level are accepted and ignored. A compartment referenced by an instance `compartment_id` but absent from `can_reach` reaches nothing (RSN-18).
+12. **Schema coverage.** Every member read unconditionally by the code is required by the schema, including the members `required_taxonomies`, `allowed_tags` and `blocked_tags` of `taxonomies_rules` (required since v2.0; other members are not accepted in `taxonomies_rules`). Members undeclared by the schema inside an instance, a feed, `allowlist`, `compartments_rules` or at the top level are accepted and ignored. A compartment referenced by an instance `compartment_id` but absent from `can_reach` reaches nothing (RSN-18).
 13. **Import failure.** The logging set-up runs at import; a missing `logging.yaml` in the working directory makes the import fail before any TSF code is registered (Section 8.5).
 14. **Configuration replacement.** The reload runs in the event loop of mitmproxy, between two hook invocations: the evaluation of a flow by a hook always reads a single configuration. The `request` and `response` hooks of a flow are separate invocations, a reload between them applies the new configuration to the response stage.
 15. **Required taxonomy semantics.** With a non-empty `allowed_tags` list, an event whose only tag of the taxonomy is not allowed is rejected with RSN-32 (not RSN-33); RSN-33 is produced when the event holds an allowed tag and also a non-allowed one. The taxonomy prefix comparison is case insensitive, but the `allowed_tags` key is looked up with the exact `required_taxonomies` string.

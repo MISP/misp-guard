@@ -3,14 +3,14 @@
 | | |
 |-|-|
 | **Document** | Preparative Procedures (AGD_PRE.1) |
-| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-15 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Scope
 
-The installation and setup instructions are in the `README.md` file of the repository at the tag `v1.5`. The project wiki is not versioned with the TOE and is not part of the evaluated guidance. The procedures below complement the README and take precedence over it for the evaluated configuration.
+The installation and setup instructions are in the `README.md` file of the repository at the tag `v2.0`. The project wiki is not versioned with the TOE and is not part of the evaluated guidance. The procedures below complement the README and take precedence over it for the evaluated configuration.
 
 ## 2. Installation and Preparation Procedure
 

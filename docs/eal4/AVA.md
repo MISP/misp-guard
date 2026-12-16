@@ -4,7 +4,7 @@
 |-|-|
 | **Document** | Vulnerability Analysis Input (AVA_VAN.3) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
@@ -39,20 +39,20 @@ The review of revision 1.3 of the evaluation document against the code identifie
 | Informational | Feed events holding objects, event reports or analyst data were always rejected, as their missing distribution level caused an error. The issue failed closed. | [#25](https://github.com/MISP/misp-guard/pull/25) |
 | Informational | An invalid configuration file loaded while running was applied before being validated. The issue failed closed. | [#28](https://github.com/MISP/misp-guard/pull/28) |
 
-The following issue was fixed after v1.4 and is included in v1.5:
+The following issue was fixed after v1.4 and is included in v2.0:
 
 | Severity | Description | Fix |
 |-|-|-|
 | Low | The `X-UserOrgUUID` value received in a response could be kept in the shared rules and applied to later flows. It is now scoped to the flow it was received in. | [#35](https://github.com/MISP/misp-guard/pull/35) |
-| Low | The compartment and destination port checks were cached by flow (`functools.lru_cache`), keeping up to 128 processed flows, with their message bodies, referenced in memory. The cache was removed. | v1.5 |
-| Informational | A configuration rejected by the schema was logged together with the schema. Only the validation message and the path of the invalid value are now logged. | v1.5 |
-| Informational | The compartment and destination port rejections produced two `request blocked` records, the first one without source. They now produce a single record with the reason and the source. | v1.5 |
-| High | An exception escaping a flow hook was handled by mitmproxy, which logs it and lets the flow continue: the flow was forwarded without evaluation. A configuration accepted by the schema without `allowlist.urls` or `allowlist.domains` raised such an exception for every request, so every request, including to non mediated endpoints, was forwarded (verified with mitmproxy 12.1.1). Every flow hook is now wrapped by `fail_closed()`, which rejects the flow on any unexpected exception, and the schema requires the keys the TSF relies on and rejects identifiers it would not validate. | v1.5 |
-| Medium | Non HTTP traffic was relayed without evaluation: with the default mitmproxy options, raw bytes sent inside a `CONNECT` tunnel to a declared instance (or sent first by that instance) were forwarded in both directions without being presented to the addon and without any MISP Guard record, a channel between two declared instances bypassing every content rule. The TOE now enforces the mitmproxy options that keep all the traffic in the HTTP parser, and records and drops any TCP, UDP or WebSocket flow ([ADV_ARC.md](ADV_ARC.md) Section 4). | v1.5 |
-| High | When `mispguard.py` was modified while MISP Guard ran (e.g. by `git pull` without stopping the service), mitmproxy unloaded the addon and reloaded the script; a version that failed to import left mitmproxy running without the addon, forwarding every flow (verified with mitmproxy 12.1.1). MISP Guard now stops mitmproxy when it is unloaded while mitmproxy keeps running ([ADV_FSP.md](ADV_FSP.md) TSFI-3, [AGD_OPE.md](AGD_OPE.md) Section 3.1). | v1.5 |
-| Low | An error while reading the configuration file after a change notification (e.g. the file replaced at that moment) ended the watchdog thread: later changes of the configuration were silently not applied. The error is now recorded and the watcher keeps running. | v1.5 |
-| Low | The configuration reload ran in the thread of the watchdog observer, concurrently with the evaluation of the flows, and replaced the configuration and the parsed feeds in two assignments: a flow evaluated during a reload could read values of both configurations. No resulting bypass was identified. The reload now runs in the event loop of mitmproxy, between two hook invocations (OI-1). | v1.5 |
-| Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now locks all the dependencies with their hashes and the continuous integration runs on Python 3.12 and 3.13. | v1.5 |
+| Low | The compartment and destination port checks were cached by flow (`functools.lru_cache`), keeping up to 128 processed flows, with their message bodies, referenced in memory. The cache was removed. | v2.0 |
+| Informational | A configuration rejected by the schema was logged together with the schema. Only the validation message and the path of the invalid value are now logged. | v2.0 |
+| Informational | The compartment and destination port rejections produced two `request blocked` records, the first one without source. They now produce a single record with the reason and the source. | v2.0 |
+| High | An exception escaping a flow hook was handled by mitmproxy, which logs it and lets the flow continue: the flow was forwarded without evaluation. A configuration accepted by the schema without `allowlist.urls` or `allowlist.domains` raised such an exception for every request, so every request, including to non mediated endpoints, was forwarded (verified with mitmproxy 12.1.1). Every flow hook is now wrapped by `fail_closed()`, which rejects the flow on any unexpected exception, and the schema requires the keys the TSF relies on and rejects identifiers it would not validate. | v2.0 |
+| Medium | Non HTTP traffic was relayed without evaluation: with the default mitmproxy options, raw bytes sent inside a `CONNECT` tunnel to a declared instance (or sent first by that instance) were forwarded in both directions without being presented to the addon and without any MISP Guard record, a channel between two declared instances bypassing every content rule. The TOE now enforces the mitmproxy options that keep all the traffic in the HTTP parser, and records and drops any TCP, UDP or WebSocket flow ([ADV_ARC.md](ADV_ARC.md) Section 4). | v2.0 |
+| High | When `mispguard.py` was modified while MISP Guard ran (e.g. by `git pull` without stopping the service), mitmproxy unloaded the addon and reloaded the script; a version that failed to import left mitmproxy running without the addon, forwarding every flow (verified with mitmproxy 12.1.1). MISP Guard now stops mitmproxy when it is unloaded while mitmproxy keeps running ([ADV_FSP.md](ADV_FSP.md) TSFI-3, [AGD_OPE.md](AGD_OPE.md) Section 3.1). | v2.0 |
+| Low | An error while reading the configuration file after a change notification (e.g. the file replaced at that moment) ended the watchdog thread: later changes of the configuration were silently not applied. The error is now recorded and the watcher keeps running. | v2.0 |
+| Low | The configuration reload ran in the thread of the watchdog observer, concurrently with the evaluation of the flows, and replaced the configuration and the parsed feeds in two assignments: a flow evaluated during a reload could read values of both configurations. No resulting bypass was identified. The reload now runs in the event loop of mitmproxy, between two hook invocations (OI-1). | v2.0 |
+| Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now locks all the dependencies with their hashes and the continuous integration runs on Python 3.12 and 3.13. | v2.0 |
 
 The review of revision 1.4 of the evaluation document identified statements that did not match the code: galaxy clusters and analyst data were described as evaluated against every rule while only their distribution level is evaluated; the `[POST]/sightings/filterSightingUuidsForPush/[UUID]` endpoint was not listed; configuration changes were described as logged per attribute while the full loaded configuration is logged; log review scripts were mentioned that do not exist; access controls enforced by the operating system were described as TOE functions. These statements are corrected in this revision.
 
@@ -76,7 +76,7 @@ No known open issue remains. The issues identified during the preparation of the
 
 | ID | Description | Status |
 |-|-|-|
-| OI-1 | The configuration reload ran in the thread of the watchdog observer, concurrently with the event loop of mitmproxy, and applied the configuration and the parsed feeds in two assignments. A flow evaluated during a reload could read values of both configurations. No resulting bypass was identified. | Resolved in v1.5: the reload runs in the event loop of mitmproxy ([ADV_ARC.md](ADV_ARC.md) Section 3), demonstrated by T-92 to T-94 of [ATE.md](ATE.md). |
+| OI-1 | The configuration reload ran in the thread of the watchdog observer, concurrently with the event loop of mitmproxy, and applied the configuration and the parsed feeds in two assignments. A flow evaluated during a reload could read values of both configurations. No resulting bypass was identified. | Resolved in v2.0: the reload runs in the event loop of mitmproxy ([ADV_ARC.md](ADV_ARC.md) Section 3), demonstrated by T-92 to T-94 of [ATE.md](ATE.md). |
 
 ## 5. Areas for the Evaluator's Analysis
 

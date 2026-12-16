@@ -3,7 +3,7 @@
 | | |
 |-|-|
 | **Document** | Test Documentation (ATE_FUN.1, ATE_COV.2, ATE_DPT.1) |
-| **TOE** | MISP Guard v1.5 |
+| **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL |
@@ -23,7 +23,7 @@
 
 ### 1.1. Purpose
 
-This document is the developer test evidence of MISP Guard v1.5 for the Common Criteria CC:2022 EAL 4 assurance components:
+This document is the developer test evidence of MISP Guard v2.0 for the Common Criteria CC:2022 EAL 4 assurance components:
 
 - **ATE_FUN.1** Functional testing: the test plan, the test procedures, and the expected and actual results (Sections 2 to 4).
 - **ATE_COV.2** Analysis of coverage: the correspondence between the tests and every TSF interface (TSFI), at the level of the parameters, actions and error messages described in the functional specification (Section 5).
@@ -146,7 +146,7 @@ $ .venv/bin/python -m pytest -p no:cacheprovider --cov   # coverage, see src/.co
 
 `-p no:cacheprovider` prevents pytest from writing its cache into the source tree; it does not alter the tests. The test run also writes the audit records to `src/logs/misp-guard.log` through the file handler of `logging.yaml`.
 
-The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: the jobs `tests (3.12)` and `tests (3.13)` install `src/requirements-dev.txt` and run `pytest -v` from `src/`; the job `coverage` runs the suite with `pytest --cov` on Python 3.12 and fails when the line coverage of `src/mispguard.py` is below the threshold of `src/.coveragerc` (85 %). The three checks are required by the repository rules ([ALC.md](ALC.md) Section 1.5). [TO CONFIRM: the CI results for the commit tagged `v1.5`, in particular on Python 3.13, for which no local run was performed for this document.]
+The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: the jobs `tests (3.12)` and `tests (3.13)` install `src/requirements-dev.txt` and run `pytest -v` from `src/`; the job `coverage` runs the suite with `pytest --cov` on Python 3.12 and fails when the line coverage of `src/mispguard.py` is below the threshold of `src/.coveragerc` (85 %). The three checks are required by the repository rules ([ALC.md](ALC.md) Section 1.5). [TO CONFIRM: the CI results for the commit tagged `v2.0`, in particular on Python 3.13, for which no local run was performed for this document.]
 
 ### 2.4. Ordering Dependencies
 
@@ -343,7 +343,7 @@ The observations made on the test suite during the analysis are resolved; they a
 | Item | Value |
 |-|-|
 | Date of execution | 2026-12-16 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `4e6b3a4` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v1.5` before release] |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `4e6b3a4` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
 | Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), mitmproxy 12.1.1 |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
 | Collected | 324 test cases (111 test functions) |
@@ -367,7 +367,7 @@ Actual results per test:
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
 | T-52 to T-111 | 150 | As in Section 3.2 | All PASSED |
 
-Since every assertion holds, the actual result of each test case is identical to its expected result. For each release, the complete verbose output of the run (one line per test case) and the coverage report are archived in the repository under `docs/eal4/evidence/<version>/` ([evidence/README.md](evidence/README.md)), together with the identifiers of the GitHub Actions runs of the workflows `test` and `lint` on the same commit (Python 3.12 and 3.13). The output for `v1.5` is produced on the release candidate.
+Since every assertion holds, the actual result of each test case is identical to its expected result. For each release, the complete verbose output of the run (one line per test case) and the coverage report are archived in the repository under `docs/eal4/evidence/<version>/` ([evidence/README.md](evidence/README.md)), together with the identifiers of the GitHub Actions runs of the workflows `test` and `lint` on the same commit (Python 3.12 and 3.13). The output for `v2.0` is produced on the release candidate.
 
 ## 5. Analysis of Coverage (ATE_COV.2)
 
@@ -814,7 +814,7 @@ The line coverage is measured and enforced (O-07); measuring the branch coverage
 
 ### 7.2. Process
 
-- Run the suite on the commit tagged `v1.5` and archive the verbose output with this document; record the CI run identifiers for Python 3.12 and 3.13.
+- Run the suite on the commit tagged `v2.0` and archive the verbose output with this document; record the CI run identifiers for Python 3.12 and 3.13.
 - Keep this document in step with the test module: every new test function receives a `T-nn` identifier and is added to Sections 3, 5 and 6.
 
 ### 7.3. Integration Tests for ATE_IND.2

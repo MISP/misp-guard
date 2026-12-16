@@ -3,8 +3,8 @@
 | | |
 |-|-|
 | **Document** | Security Target |
-| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
-| **Target of Evaluation** | MISP Guard v1.5 |
+| **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
+| **Target of Evaluation** | MISP Guard v2.0 |
 | **Date** | 2026-12-15 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
@@ -30,12 +30,12 @@ Given its widespread use, permissive licensing and extensive documentation, mitm
 | | |
 |-|-|
 | **TOE name** | MISP Guard |
-| **TOE version** | v1.5, the release of the repository https://github.com/MISP/misp-guard identified by the signed tag `v1.5` |
+| **TOE version** | v2.0, the release of the repository https://github.com/MISP/misp-guard identified by the signed tag `v2.0` |
 | **TOE type** | Application level information flow control proxy (mitmproxy addon) |
 | **Developer** | MISP project, CIRCL |
-| **Security Target** | This document (`docs/eal2/ST.md`), revision 1.5, as included in the tag `v1.5` |
+| **Security Target** | This document (`docs/eal2/ST.md`), revision 2.0, as included in the tag `v2.0` |
 
-The evaluation covers exactly the revision identified by the tag `v1.5`. Later versions are not covered: a new version requires an analysis of the impact of its changes on this document and the publication of a new revision of it. The documents of the repository at that tag, including this one, are part of the evaluated revision. The configuration management and delivery procedures applying to it are described in [ALC.md](ALC.md).
+The evaluation covers exactly the revision identified by the tag `v2.0`. Later versions are not covered: a new version requires an analysis of the impact of its changes on this document and the publication of a new revision of it. The documents of the repository at that tag, including this one, are part of the evaluated revision. The configuration management and delivery procedures applying to it are described in [ALC.md](ALC.md).
 
 **Evaluated configuration**
 
@@ -84,7 +84,7 @@ The user group requirements that motivated MISP Guard are listed below, together
 
 ### 3.4. TOE Boundaries
 
-**Physical boundary**: the TOE consists of the following files of the repository at the tag `v1.5`:
+**Physical boundary**: the TOE consists of the following files of the repository at the tag `v2.0`:
 
 | File | Description |
 |-|-|

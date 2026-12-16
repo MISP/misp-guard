@@ -3,7 +3,7 @@
 | | |
 |-|-|
 | **Document name** | Implementation Representation (ADV_IMP.1 Implementation representation of the TSF) |
-| **TOE** | MISP Guard v1.5 |
+| **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
 | **Date** | 2026-12-16 |
 | **Author** | CIRCL |
@@ -24,7 +24,7 @@ The TSF is implemented in Python source code, which is directly the implementati
 
 ### 2.1. TSF Implementation Files
 
-The implementation representation of the TSF consists of the following files of the repository at the tag `v1.5`. The line counts are those of the current HEAD of the development branch and must be confirmed at the tag.
+The implementation representation of the TSF consists of the following files of the repository at the tag `v2.0`. The line counts are those of the current HEAD of the development branch and must be confirmed at the tag.
 
 | File | Lines | Role |
 |-|-|-|
@@ -64,38 +64,38 @@ Files present in a working copy but not under version control (e.g. `src/config.
 
 ### 3.1. Obtaining
 
-The implementation representation is the content of the public Git repository https://github.com/MISP/misp-guard at the signed annotated tag `v1.5`. The evaluator obtains and verifies it as follows:
+The implementation representation is the content of the public Git repository https://github.com/MISP/misp-guard at the signed annotated tag `v2.0`. The evaluator obtains and verifies it as follows:
 
 ```
 $ git clone https://github.com/MISP/misp-guard.git
 $ cd misp-guard
-$ git tag -v v1.5
-$ git checkout v1.5
+$ git tag -v v2.0
+$ git checkout v2.0
 ```
 
-`git tag -v v1.5` must report a good OpenPGP signature from the release key, whose fingerprint is given in ALC.md (at the date of this document: `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`). The key must be obtained from a trusted source. If the signature is not good, the copy must not be used.
+`git tag -v v2.0` must report a good OpenPGP signature from the release key, whose fingerprint is given in ALC.md (at the date of this document: `3404 0B06 55C2 EE04 2E28 2B80 DE5C 0DBA 3814 F9B1`). The key must be obtained from a trusted source. If the signature is not good, the copy must not be used.
 
 ### 3.2. Verifying the Correspondence with the Evaluated Version
 
 1. The tag must designate the evaluated commit:
    ```
-   $ git rev-parse v1.5^{commit}
+   $ git rev-parse v2.0^{commit}
    ```
-   Expected value: `[TO CONFIRM: commit of tag v1.5]`.
+   Expected value: `[TO CONFIRM: commit of tag v2.0]`.
 2. The working tree must be clean and identical to the tag:
    ```
    $ git status --porcelain --untracked-files=no
-   $ git diff --exit-code v1.5
+   $ git diff --exit-code v2.0
    ```
    Both commands must produce no output and the second must return the exit status `0`.
 3. The TSF files must be identical to the ones examined; their hashes are recorded for reference:
    ```
    $ sha256sum src/mispguard.py src/config.schema.json src/logging.yaml
    ```
-   Expected values: `[TO CONFIRM: SHA-256 of the three TSF files at the tag v1.5]`.
+   Expected values: `[TO CONFIRM: SHA-256 of the three TSF files at the tag v2.0]`.
 4. The list of the files of the TOE is obtained with `git ls-files`; it must match the classification of Section 2. Any file not listed in Section 2 must be reported to the developer.
 
-The line numbers of Section 6 are given for the head of the development branch `docs/cc-evaluation-v1.5`, before the tag. They must be refreshed at the tag `v1.5` (Section 6.3) before the document is finalised.
+The line numbers of Section 6 are given for the head of the development branch `docs/cc-evaluation-v1.5`, before the tag. They must be refreshed at the tag `v2.0` (Section 6.3) before the document is finalised.
 
 ## 4. Language and Coding Conventions
 
@@ -149,7 +149,7 @@ The indirect dependencies (e.g. those of mitmproxy) are listed with their hashes
 - A range starts at the `class` or `def` line (or at the decorator) and ends at the last line of the body, including the trailing comment lines that belong to it.
 - The constructors (`__init__`) are part of the module of their class; the module `MispGuard` spans the whole class, which contains the methods listed separately.
 - The module-level imports (lines 1-19) are not a module; they identify the third-party interfaces of Section 5.
-- Line numbers at the head of the development branch `docs/cc-evaluation-v1.5`; to be refreshed at the tag `v1.5` (Section 6.3).
+- Line numbers at the head of the development branch `docs/cc-evaluation-v1.5`; to be refreshed at the tag `v2.0` (Section 6.3).
 
 ### 6.2. Module Table
 
@@ -281,4 +281,4 @@ ADV_IMP.1 allows the evaluator to examine a subset of the implementation represe
 | 3 | `forbidden`, `allowed`, `get_source`, `SafeFormatter`, `format`, `sanitize_log_input`, `logger` | Content and integrity of the audit records. |
 | 4 | Remaining `check_blocked_*` modules, parsers `get_*_from_message` | Simple comparisons and parsing, similar in structure to the modules of priority 2. |
 
-The evaluator should also examine `config.schema.json` together with the modules that access the configuration, to verify that every element accessed directly by the code is required by the schema or that its absence leads to a secure state (the keys of `taxonomies_rules` are required since v1.5).
+The evaluator should also examine `config.schema.json` together with the modules that access the configuration, to verify that every element accessed directly by the code is required by the schema or that its absence leads to a secure state (the keys of `taxonomies_rules` are required since v2.0).

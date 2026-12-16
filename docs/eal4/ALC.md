@@ -69,7 +69,7 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 - The Git history records, for every change, its author, date and content.
 - The pull requests record the review, the approvals and the results of the continuous integration.
 - The signed tags record the releases and their approval by the release manager.
-- These records are kept for the lifetime of the repository. The Git history is mirrored and backed up on CIRCL infrastructure; the pull requests, reviews and comments are only kept by GitHub, and a scheduled export of them (e.g. a GitHub migration archive) is to be added to the backup (Section 8).
+- These records are kept for the lifetime of the repository. The Git history is mirrored to CIRCL's internal Forgejo instance and backed up on CIRCL infrastructure; the pull requests, reviews and comments are only kept by GitHub, and a scheduled export of them (e.g. a GitHub migration archive) is to be added to the backup (Section 8).
 
 ## 2. Configuration Management Scope (ALC_CMS.4)
 

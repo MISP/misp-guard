@@ -5,7 +5,7 @@
 | **Document name** | TOE Design (ADV_TDS.3 Basic modular design) |
 | **TOE** | MISP Guard v1.5 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL |
 
 ## 1. Introduction
@@ -131,7 +131,7 @@ Solid arrows are calls or data reads; dotted arrows are exceptions propagated to
 
 ### 3.2. SS-2 Configuration Manager
 
-**Description.** SS-2 comprises `configure`, `enforce_proxy_options`, `watch_config_dir` and the `ConfigWatcher` class with its methods `on_modified`, `on_moved` and `reload_if_changed`.
+**Description.** SS-2 comprises `configure`, `enforce_proxy_options`, `watch_config_dir` and the `ConfigWatcher` class with its methods `on_modified`, `on_moved`, `schedule_reload` and `reload_if_changed`.
 
 **SFR-enforcing behaviour.**
 - The configuration file is read, validated against `config.schema.json` and fully parsed (host to instance mapping, parsed feeds) before it replaces the configuration in use (FMT_SMF.1, FMT_MSA.3).
@@ -140,11 +140,11 @@ Solid arrows are calls or data reads; dotted arrows are exceptions propagated to
 - The mitmproxy options that would relay non HTTP traffic without presenting it to the HTTP hooks are reset at every configuration (FDP_IFF.1.5).
 - Every load, reload, failure and option override is recorded (FAU_GEN.1).
 
-**SFR-supporting behaviour.** `watch_config_dir`, `ConfigWatcher`, `on_modified` and `on_moved` route the file system events of the watchdog library to `reload_if_changed`.
+**SFR-supporting behaviour.** `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved` and `schedule_reload` route the file system events of the watchdog library to `reload_if_changed`, which `schedule_reload` runs in the event loop of mitmproxy.
 
 **SFR-non-interfering behaviour.** None.
 
-**Interactions.** `configure` is called by mitmproxy (start-up and option changes) and by `reload_if_changed` (watchdog thread). SS-2 writes `self.config`, `self.feeds` and `self.config_checksum`, read by SS-1, SS-3, SS-4 and SS-5. It calls `ctx.options.update` of mitmproxy and the watchdog `Observer`. It writes its records through the `logger` of SS-7.
+**Interactions.** `configure` is called by mitmproxy (start-up and option changes) and by `reload_if_changed`; all of them run in the event loop of mitmproxy, in which the hooks of SS-1 are invoked, so a hook never evaluates a flow while the configuration is replaced. The watchdog thread only calls `on_modified` / `on_moved` and `schedule_reload`. SS-2 writes `self.config`, `self.feeds` and `self.config_checksum`, read by SS-1, SS-3, SS-4 and SS-5. It calls `ctx.options.update` of mitmproxy and the watchdog `Observer`. It writes its records through the `logger` of SS-7.
 
 ### 3.3. SS-3 Flow Classification
 
@@ -226,7 +226,7 @@ Solid arrows are calls or data reads; dotted arrows are exceptions propagated to
 3. **Request.** mitmproxy invokes `request` (SS-1): SS-3 classifies the flow, SS-4 evaluates R1 to R4, SS-5 evaluates the content of pushed data with SS-6, and SS-7 records the decision. A rejection sets a `403` response, which mitmproxy returns to the requesting instance without contacting the destination.
 4. **Response.** mitmproxy invokes `response` (SS-1), which follows the same sequence on the response content (R1, R3 and R5; R4 is not re-evaluated). A rejection replaces the response of the destination with the `403` response.
 5. **Non HTTP traffic.** mitmproxy invokes `tcp_start`, `udp_start` or `websocket_start` and the corresponding `*_message` hooks; SS-7 records the flow as blocked and SS-1 drops the content of each message.
-6. **Reload.** On a file system event in the watched directory, watchdog invokes `on_modified` or `on_moved` (SS-2) in its own thread; `reload_if_changed` calls `configure` when the content of the configuration file has changed.
+6. **Reload.** On a file system event in the watched directory, watchdog invokes `on_modified` or `on_moved` (SS-2) in its own thread; `schedule_reload` hands the event over to the event loop of mitmproxy (`call_soon_threadsafe`), where `reload_if_changed` calls `configure` when the content of the configuration file has changed, between two hook invocations.
 7. **Shutdown.** mitmproxy invokes `done` (SS-1), which records the shutdown and stops the watcher.
 8. **Unexpected error in a hook.** If an exception escapes `server_connect`, `request`, `response` or one of the non HTTP hooks, `fail_closed` (SS-1) records it and calls `reject_after_error` (SS-1), which applies the fail-secure action of the hook; control then returns to mitmproxy normally.
 
@@ -366,14 +366,14 @@ mitmproxy invokes the `request` and `response` hooks through the `fail_closed` w
 | Subsystem | Modules |
 |-|-|
 | **SS-1 Interception** | `MispGuard`, `addons`, `fail_closed`, `reject_after_error`, `load`, `server_connect`, `request`, `response`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `done`, `stop_proxy_if_unloaded` |
-| **SS-2 Configuration Manager** | `configure`, `enforce_proxy_options`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `reload_if_changed` |
+| **SS-2 Configuration Manager** | `configure`, `enforce_proxy_options`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `schedule_reload`, `reload_if_changed` |
 | **SS-3 Flow Classification** | `MISPHTTPFlow`, `get_feed`, `enrich_feed_flow`, `enrich_flow` |
 | **SS-4 Authorization** | `url_is_allowed`, `domain_is_allowed`, `src_instance_is_allowed`, `get_src_instance_id`, `get_dst_instance_id`, `can_reach_compartment`, `can_reach_dst_host_port`, `is_allowed_endpoint`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` |
 | **SS-5 Message Processing** | `process_request`, `process_response`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `process_event`, `process_shadow_attributes`, `process_galaxy_clusters`, `process_sightings`, `process_analyst_data`, `get_rules`, `get_feed_rules`, `get_event_from_message`, `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message` |
 | **SS-6 Rule Engine** | `ForbiddenException`, `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules`, `check_analyst_data_rules`, `check_analyst_relationship_rules`, `check_event_required_taxonomies`, `check_attribute_required_taxonomies`, `check_required_taxonomy_exists`, `check_required_taxonomy_tags_allowed`, `check_blocked_event_tags`, `check_blocked_event_distribution_levels`, `check_blocked_event_sharing_groups_uuids`, `check_blocked_event_report_distribution_levels`, `check_blocked_event_report_rules`, `check_blocked_attribute_tags`, `check_blocked_attribute_distribution_levels`, `check_blocked_attribute_sharing_groups_uuids`, `check_blocked_attribute_types`, `check_blocked_attribute_categories`, `check_blocked_object_distribution_levels`, `check_blocked_object_sharing_groups_uuids`, `check_sharing_group_user_org_uuid`, `check_event_sharing_groups_rules`, `check_object_sharing_groups_rules`, `check_attribute_sharing_groups_rules`, `check_blocked_object_types`, `check_blocked_galaxy_distribution_levels`, `check_blocked_analyst_data_distribution_levels` |
 | **SS-7 Audit** | `logger`, `sanitize_log_input`, `SafeFormatter`, `format`, `forbidden`, `forbidden_connection`, `allowed`, `get_source` |
 
-Total: 16 + 7 + 4 + 10 + 16 + 29 + 8 = **90 modules**.
+Total: 16 + 8 + 4 + 10 + 16 + 29 + 8 = **91 modules**.
 
 The data tables initialised by the constructor of `MispGuard` are not modules; they are used as follows: `allowed_endpoints` (20 entries, R4) by `is_allowed_endpoint`; `conditional_endpoints` (4 entries, R4) by `is_allowed_conditional_endpoint`; `misp_feed_endpoints` (4 entries, R2) by `enrich_feed_flow`; the class attribute `ENFORCED_PROXY_OPTIONS` by `enforce_proxy_options`. The entries of the tables are listed in ADV_FSP.md.
 
@@ -610,7 +610,7 @@ If applying the action raises an `Exception`, the ERROR record `failed to reject
 5. On success only, the new configuration, feeds and checksum (Python `hash` of the file content) replace the previous ones; `watch_config_dir()`; INFO records `configuration loaded`, the full configuration as indented JSON, and `MispGuard initialized`.
 6. If the option is empty or the file does not exist: with a configuration in use, ERROR record `config file <file> not found, keeping the previous configuration` and return; otherwise ERROR record `failed to load config file, use: --set config=config.json` and `exit(1)`.
 
-When `configure` is called by `reload_if_changed`, it runs in the thread of the watchdog observer, concurrently with the event loop of mitmproxy in which the flows are evaluated, and the new configuration is applied by successive attribute assignments (`self.config`, then `self.feeds`) without a lock. A flow evaluated during a reload can therefore read values of the previous and of the new configuration. The consequences, and the absence of a demonstration that this window cannot allow a flow that neither configuration allows, are described in ADV_ARC.md (domain separation; [AVA.md](AVA.md), OI-1).
+`configure` always runs in the event loop of mitmproxy: when mitmproxy invokes it (start-up, option change) and when it is called by `reload_if_changed`, which `schedule_reload` runs in that loop. The hooks evaluating the flows run in the same loop, so the successive assignments of `self.config`, `self.feeds` and `self.config_checksum` are never interleaved with the evaluation of a flow by a hook. The `request` and the `response` hooks of one flow are two separate invocations: a reload completing between them applies the new configuration to the response stage ([ADV_ARC.md](ADV_ARC.md) Section 3).
 
 #### 6.2.2. `enforce_proxy_options`
 
@@ -639,7 +639,7 @@ Behaviour: computes the absolute directory of the configuration file; if it diff
 | | |
 |-|-|
 | **Purpose** | watchdog event handler (`FileSystemEventHandler` subclass) for the directory of the configuration file. |
-| **Category** | SFR-supporting (routes the file system events to `reload_if_changed`). |
+| **Category** | SFR-supporting (routes the file system events to `schedule_reload`). |
 | **Interface** | Constructor `ConfigWatcher(addon)`; `addon`: the `MispGuard` instance, stored as `self.addon`. Raises: none. |
 | **Interactions** | Instantiated by the constructor of `MispGuard`; scheduled by `watch_config_dir`; its methods are invoked by the watchdog observer thread. |
 
@@ -648,29 +648,40 @@ Behaviour: computes the absolute directory of the configuration file; if it diff
 | | |
 |-|-|
 | **Purpose** | watchdog callback for a modification event. |
-| **Category** | SFR-supporting (dispatch to `reload_if_changed`). |
-| **Interface** | `on_modified(event)`; `event`: watchdog event. Returns `None`. Raises: as `reload_if_changed`. |
-| **Interactions** | Calls `reload_if_changed(event.src_path)`. Called by watchdog. |
+| **Category** | SFR-supporting (dispatch to `schedule_reload`). |
+| **Interface** | `on_modified(event)`; `event`: watchdog event. Returns `None`. Raises: none (as `schedule_reload`). |
+| **Interactions** | Calls `schedule_reload(event.src_path)`. Called by the watchdog observer thread. |
 
 #### 6.2.6. `on_moved`
 
 | | |
 |-|-|
 | **Purpose** | watchdog callback for a move (rename) event; covers editors that save by renaming a temporary file over the configuration file. |
-| **Category** | SFR-supporting (dispatch to `reload_if_changed`). |
-| **Interface** | `on_moved(event)`. Returns `None`. Raises: as `reload_if_changed`. |
-| **Interactions** | Calls `reload_if_changed(event.dest_path)`. Called by watchdog. |
+| **Category** | SFR-supporting (dispatch to `schedule_reload`). |
+| **Interface** | `on_moved(event)`. Returns `None`. Raises: none (as `schedule_reload`). |
+| **Interactions** | Calls `schedule_reload(event.dest_path)`. Called by the watchdog observer thread. |
 
 Creation and deletion events are not handled (`on_created`, `on_deleted` are not overridden).
 
-#### 6.2.7. `reload_if_changed`
+#### 6.2.7. `schedule_reload`
+
+| | |
+|-|-|
+| **Purpose** | Hands a file system event over from the watchdog observer thread to the event loop of mitmproxy, where the hooks evaluating the flows run. |
+| **Category** | SFR-supporting (the reload is not applied in the watchdog thread, concurrently with the evaluation of the flows; FAU_GEN.1). |
+| **Interface** | `schedule_reload(path: str)`. Returns `None`. Raises: none (any exception is caught and recorded: watchdog 6.0.0 does not catch the exceptions of a handler, which would end its dispatching thread). |
+| **Interactions** | Calls `ctx.master.event_loop.call_soon_threadsafe(reload_if_changed, path)`. Called by `on_modified` and `on_moved` in the watchdog observer thread. |
+
+When the reload cannot be scheduled (e.g. the event loop is closed because mitmproxy is stopping), the ERROR record `failed to schedule the reload of the config file, keeping the previous configuration: <error>` is written and the configuration in use is not changed.
+
+#### 6.2.8. `reload_if_changed`
 
 | | |
 |-|-|
 | **Purpose** | Triggers a reload when the configuration file content has changed. |
 | **Category** | SFR-enforcing (FMT_SMF.1, reload of the configuration upon modification; FAU_GEN.1). |
 | **Interface** | `reload_if_changed(path: str)`. Returns `None`. Raises: none (an `OSError` while reading the file is caught: watchdog 6.0.0 does not catch the exceptions of a handler, which would end its dispatching thread and stop the later reloads). |
-| **Interactions** | Reads `ctx.options.config`, the configuration file and `self.addon.config_checksum`; calls `self.addon.configure(True)`. Called by `on_modified` and `on_moved`. |
+| **Interactions** | Reads `ctx.options.config`, the configuration file and `self.addon.config_checksum`; calls `self.addon.configure(True)`. Run in the event loop of mitmproxy, scheduled by `schedule_reload`. |
 
 **SFR-related behaviour.** If the absolute `path` equals the absolute path of the configuration file, the file is read; if it cannot be read (`OSError`, e.g. the file is replaced or removed at that moment), the ERROR record `failed to read config file <file>, keeping the previous configuration: <error>` is written and the previous configuration stays in force. Otherwise, if the Python `hash` of the current file content differs from `config_checksum`, write the INFO record `<file> modified, reloading addon...` and call `configure(True)`. Events on other files of the directory, or that do not change the content, are ignored. The configuration is validated by `configure` before use.
 
@@ -1491,7 +1502,7 @@ The TSFIs are specified in ADV_FSP.md. "Entry" designates the modules invoked di
 | **TSFI-1.2** Feed HTTP flows | `request`, `response` (through `fail_closed`) | `get_feed`, `enrich_feed_flow`, `MISPHTTPFlow`, `get_src_instance_id`, `is_allowed_feed_endpoint`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `process_event`, `get_feed_rules`, `get_event_from_message`, `get_feed_manifest_from_message`, `ForbiddenException`, `check_event_level_rules`, `check_attribute_level_rules`, `check_object_level_rules` and the SS-6 modules they call, `forbidden`, `allowed`, `get_source`, `MispGuard` (feed endpoint table), `fail_closed`, `reject_after_error` |
 | **TSFI-1.3** Upstream connections | `server_connect` (through `fail_closed`) | `fail_closed`, `reject_after_error` (refusal on an unexpected error); the decision is otherwise entirely in `server_connect`, using the configuration produced by `configure` |
 | **TSFI-1.4** Non-HTTP traffic | `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message`, `configure` | `enforce_proxy_options`, `forbidden_connection`, `get_source`, `MispGuard` (`ENFORCED_PROXY_OPTIONS`), `fail_closed`, `reject_after_error` |
-| **TSFI-2** Configuration file | `configure`, `on_modified`, `on_moved` | `reload_if_changed`, `ConfigWatcher`, `watch_config_dir`; the configuration is consumed by the SS-1, SS-3, SS-4 and SS-5 modules |
+| **TSFI-2** Configuration file | `configure`, `on_modified`, `on_moved` | `schedule_reload`, `reload_if_changed`, `ConfigWatcher`, `watch_config_dir`; the configuration is consumed by the SS-1, SS-3, SS-4 and SS-5 modules |
 | **TSFI-3** Start-up | `addons`, `load`, `configure`, `logger` | `MispGuard`, `enforce_proxy_options`, `watch_config_dir`, `SafeFormatter` |
 | **TSFI-4** Audit records | (output interface) | `logger`, `SafeFormatter`, `format`, `sanitize_log_input`, `forbidden`, `forbidden_connection`, `allowed`, `get_source`; records are also written directly by `fail_closed`, `reject_after_error`, `configure`, `enforce_proxy_options`, `reload_if_changed`, `done`, `stop_proxy_if_unloaded`, `server_connect`, `request`, `response`, `url_is_allowed`, `domain_is_allowed`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint`, `process_request`, `process_feed_request`, `process_feed_response`, `process_feed_manifest`, `check_sharing_group_user_org_uuid` |
 
@@ -1501,7 +1512,7 @@ The SFRs are defined in ST.md Section 6.
 
 | SFR | Subsystems | SFR-enforcing modules |
 |-|-|-|
-| **FAU_GEN.1** | SS-1, SS-2, SS-7 (records written by all subsystems) | `logger`, `fail_closed` (unexpected error record), `forbidden`, `forbidden_connection`, `allowed`, `get_source`, `done` (shutdown), `configure` (start-up, loads, failures), `reload_if_changed`, `enforce_proxy_options`, `process_feed_manifest` (manifest entry removal), `is_allowed_conditional_endpoint` and `is_allowed_feed_endpoint` (endpoint not enabled) |
+| **FAU_GEN.1** | SS-1, SS-2, SS-7 (records written by all subsystems) | `logger`, `fail_closed` (unexpected error record), `forbidden`, `forbidden_connection`, `allowed`, `get_source`, `done` (shutdown), `configure` (start-up, loads, failures), `reload_if_changed`, `schedule_reload`, `enforce_proxy_options`, `process_feed_manifest` (manifest entry removal), `is_allowed_conditional_endpoint` and `is_allowed_feed_endpoint` (endpoint not enabled) |
 | **FDP_IFC.1** | SS-1 | `request`, `response`, `server_connect`, `tcp_start`, `udp_start`, `websocket_start` (every flow type is subject to the MGFP) |
 | **FDP_IFF.1.1** (attributes) | SS-2, SS-3 | `configure` (subject attributes), `enrich_flow`, `enrich_feed_flow`, `get_feed` (information attributes) |
 | **FDP_IFF.1.2 R1** source | SS-3, SS-4 | `get_src_instance_id`, `src_instance_is_allowed`, `enrich_flow`, `enrich_feed_flow` |
@@ -1514,12 +1525,12 @@ The SFRs are defined in ST.md Section 6.
 | **FDP_IFF.1.5** explicit deny | SS-1, SS-2, SS-5, SS-7 | `server_connect` (upstream connections), `process_feed_response` (feed status), `get_event_from_message`, `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message`, `request`, `response` (unparsable or unevaluable messages), `enforce_proxy_options`, `tcp_start`, `tcp_message`, `udp_start`, `udp_message`, `websocket_start`, `websocket_message` (non HTTP traffic), `forbidden`, `fail_closed`, `reject_after_error` (any message whose evaluation fails unexpectedly) |
 | **FMT_MSA.3** | SS-1, SS-2, SS-4 | `MispGuard` (initial state), `configure`, `is_allowed_conditional_endpoint`, `is_allowed_feed_endpoint` (settings default to `false`) |
 | **FMT_SMF.1** | SS-2 | `configure`, `reload_if_changed` |
-| **FPT_FLS.1** | SS-1, SS-2, SS-5 | `configure` (start-up and reload failures), `request`, `response` (exception handling), `fail_closed`, `reject_after_error` (exceptions escaping the hooks), `stop_proxy_if_unloaded` (addon unloaded), `reload_if_changed` (unreadable file), message parsers of SS-5 |
+| **FPT_FLS.1** | SS-1, SS-2, SS-5 | `configure` (start-up and reload failures), `request`, `response` (exception handling), `fail_closed`, `reject_after_error` (exceptions escaping the hooks), `stop_proxy_if_unloaded` (addon unloaded), `reload_if_changed` (unreadable file), `schedule_reload` (reload not scheduled), message parsers of SS-5 |
 
 ## 9. Summary of the Module Categorisation
 
 | Category | Count | Modules |
 |-|-|-|
 | SFR-enforcing | 77 | All modules not listed below. |
-| SFR-supporting | 13 | `addons`, `load`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `MISPHTTPFlow`, `process_feed_request`, `process_sightings`, `ForbiddenException`, `sanitize_log_input`, `SafeFormatter`, `format` |
+| SFR-supporting | 14 | `addons`, `load`, `watch_config_dir`, `ConfigWatcher`, `on_modified`, `on_moved`, `schedule_reload`, `MISPHTTPFlow`, `process_feed_request`, `process_sightings`, `ForbiddenException`, `sanitize_log_input`, `SafeFormatter`, `format` |
 | SFR-non-interfering | 0 | - |

@@ -5,7 +5,7 @@
 | **Document** | TOE Design (ADV_TDS.1) |
 | **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
 | **Target of Evaluation** | MISP Guard v1.5 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Subsystems
@@ -27,7 +27,7 @@ The TSF is implemented in a single Python module, `src/mispguard.py`, organised 
 2. For each upstream connection, mitmproxy invokes `server_connect`, which uses the configuration to accept or refuse it.
 3. For each request, mitmproxy invokes `request`: Flow Classification identifies the flow, Authorization evaluates it, Message Processing evaluates the content with the Rule Engine, and Audit records the decision. A rejection sets a `403` response, which mitmproxy returns without contacting the destination.
 4. For each response, mitmproxy invokes `response`, which follows the same sequence on the response content.
-5. On a change of the configuration file, `ConfigWatcher` invokes `configure`.
+5. On a change of the configuration file, `ConfigWatcher` schedules the reload in the event loop of mitmproxy, where the flows are evaluated, and the reload invokes `configure`.
 6. At shutdown, mitmproxy invokes `done`, which stops the watcher.
 
 ## 3. Decision Flow

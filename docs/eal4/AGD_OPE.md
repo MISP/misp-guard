@@ -5,7 +5,7 @@
 | **Document** | Operational User Guidance (AGD_OPE.1) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v1.5 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. User Roles
@@ -28,9 +28,9 @@ The only role is the administrator, who manages the configuration and reviews th
 
 Edit the configuration file in place. The change is applied automatically; check that the log contains `configuration loaded` and not `failed to reload config file`. If the reload failed, the previous configuration is still enforced.
 
-Apply changes outside the periods of synchronization when possible: a flow evaluated while the configuration is being reloaded may be evaluated partly with the previous and partly with the new configuration ([ADV_ARC.md](ADV_ARC.md) Section 3). For a change that restricts the rules, restart MISP Guard instead, so that no flow is evaluated with the previous rules after the change.
+The reload is applied between the evaluations of the flows: every request and every response is evaluated entirely with the previous or entirely with the new configuration, and every request or response received after the `configuration loaded` record is evaluated with the new one. The response of a flow whose request was evaluated before the reload is evaluated with the new configuration ([ADV_ARC.md](ADV_ARC.md) Section 3).
 
-If the configuration file cannot be read when a change is notified (e.g. while it is being replaced), `failed to read config file <file>, keeping the previous configuration` is recorded; write the file again to apply it.
+If the configuration file cannot be read when a change is notified (e.g. while it is being replaced), `failed to read config file <file>, keeping the previous configuration` is recorded; write the file again to apply it. If the reload cannot be scheduled because MISP Guard is stopping, `failed to schedule the reload of the config file, keeping the previous configuration` is recorded; the new configuration is loaded at the next start.
 
 
 ### 3.1. Upgrading MISP Guard
@@ -68,6 +68,7 @@ MISP Guard is in a secure state when it runs with a valid configuration. When it
 | Feed manifest entry removed | `event <uuid> removed from the <feed> feed manifest - <reason>` | None; informational. |
 | Configuration loaded | `configuration loaded`, followed by the configuration | Verify that the change was authorised; the record is the trace of the configuration in force. |
 | Configuration load or reload failure | `failed to load config file: ...`, `failed to reload config file, keeping the previous configuration: ...` | Correct the configuration. |
+| Configuration not reloaded | `failed to read config file <file>, keeping the previous configuration: ...`, `failed to schedule the reload of the config file, keeping the previous configuration: ...` | Write the file again, or restart MISP Guard. |
 | mitmproxy option reset | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | At start-up with the default options, expected for `rawtcp` and `websocket`. At any other time, investigate who changed the options. |
 | `all_orgs` sharing group | `sharing group server with all_orgs flag found, skip X-UserOrgUUID check` | None; the check is not applicable. |
 | Shutdown | `MispGuard shutting down` | Investigate if not planned. |

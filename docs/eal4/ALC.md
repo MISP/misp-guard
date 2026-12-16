@@ -5,7 +5,7 @@
 | **Document** | Life-Cycle Support (ALC_CMC.4, ALC_CMS.4, ALC_DEL.1, ALC_DVS.1, ALC_LCD.1, ALC_TAT.1, ALC_FLR.2) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v1.5 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 This document describes the life-cycle of MISP Guard: configuration management (ALC_CMC.4, ALC_CMS.4), delivery (ALC_DEL.1), development security (ALC_DVS.1), life-cycle model (ALC_LCD.1), tools and techniques (ALC_TAT.1) and flaw remediation (ALC_FLR.2). It distinguishes the procedures **in place**, verifiable in the repository, from the procedures **to be put in place** before the evaluation; the latter are marked as such and summarised in Section 8. Statements that only the developer organisation can confirm are marked `[TO CONFIRM: ...]`.
@@ -52,7 +52,7 @@ Write access to the repository is limited to the maintainers of the MISP project
 | The tests on every supported Python version, the coverage of the TSF and the lint checks pass, on a branch up to date with `main` | `required_status_checks` with the checks `tests (3.12)`, `tests (3.13)` and `coverage` of `.github/workflows/test.yml` and `ruff` of `.github/workflows/lint.yml` |
 | Line coverage of at least 85 %, dropping by at most 1 point | `code_coverage` |
 
-The coverage check fails when the line coverage of `src/mispguard.py` by the test suite is below the threshold of `src/.coveragerc` (85 %; 89.5 % on 2026-12-15). Nobody can bypass the ruleset (no bypass actor).
+The coverage check fails when the line coverage of `src/mispguard.py` by the test suite is below the threshold of `src/.coveragerc` (85 %; 96.7 % on 2026-12-16). Nobody can bypass the ruleset (no bypass actor).
 
 **Release tags**: the ruleset `release-tags` is active on all the tags of the repository and restricts their creation, update, deletion and force push (`creation`, `update`, `deletion`, `non_fast_forward`). Only the release managers, the GitHub users `adulau` and `righel`, members of `misp-guard-maintainers`, are bypass actors: no other account, including the administrators of the repository, can create, move or delete a release tag. GitHub does not verify tag signatures; the signature of a release tag is verified as part of the delivery procedure (Section 3), and the tagged commit is a signed commit of `main` (`protected-main`).
 

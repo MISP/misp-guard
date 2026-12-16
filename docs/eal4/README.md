@@ -3,7 +3,7 @@
 | | |
 |-|-|
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Target of Evaluation** | MISP Guard v1.5 |
 | **Claim** | CC:2022, EAL 4 augmented with ALC_FLR.2 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
@@ -49,12 +49,12 @@ ATE_IND.2 and AVA_VAN.3 are evaluator activities; the evidence above supports th
 | Module names | Functions and classes of `src/mispguard.py`, by their name in the code. | [ADV_TDS.md](ADV_TDS.md), [ADV_IMP.md](ADV_IMP.md) |
 | T-nn, G-nn | Test functions and coverage gaps. | [ATE.md](ATE.md) |
 | CI-nn | Configuration items. | [ALC.md](ALC.md) |
-| OI-n | Known open issues. | [AVA.md](AVA.md) |
+| OI-n | Known open issues (resolved ones kept for traceability). | [AVA.md](AVA.md) |
 
 ## 4. Status
 
 The documents are drafts for the pre-assessment by an ITSEF. Before the formal evaluation:
 - the statements marked `[TO CONFIRM: ...]` have to be confirmed by the developer organisation;
 - the procedures marked as to be put in place in [ALC.md](ALC.md) Section 8 have to be in place;
-- the known open issues of [AVA.md](AVA.md) Section 4 and the test gaps of [ATE.md](ATE.md) Section 5.9 have to be resolved or justified;
+- the known open issues of [AVA.md](AVA.md) Section 4 and the test gaps of [ATE.md](ATE.md) Section 5.9 are resolved; any issue or gap found later has to be resolved or justified;
 - the documents have to be updated to the TOE version submitted for certification, in particular the line ranges of [ADV_IMP.md](ADV_IMP.md) and the test results of [ATE.md](ATE.md).

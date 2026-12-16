@@ -5,7 +5,7 @@
 | **Document** | Vulnerability Assessment (AVA_VAN.2) |
 | **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 1.5 |
 | **Target of Evaluation** | MISP Guard v1.5 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Third Party Assessment
@@ -49,6 +49,7 @@ The following issue was fixed after v1.4 and is included in v1.5:
 | Medium | Non HTTP traffic was relayed without evaluation: with the default mitmproxy options, raw bytes sent inside a `CONNECT` tunnel to a declared instance (or sent first by that instance) were forwarded in both directions without being presented to the addon and without any MISP Guard record, a channel between two declared instances bypassing every content rule. The TOE now enforces the mitmproxy options that keep all the traffic in the HTTP parser, and records and drops any TCP, UDP or WebSocket flow ([ADV_ARC.md](ADV_ARC.md) Section 4). | v1.5 |
 | High | When `mispguard.py` was modified while MISP Guard ran (e.g. by `git pull` without stopping the service), mitmproxy unloaded the addon and reloaded the script; a version that failed to import left mitmproxy running without the addon, forwarding every flow (verified with mitmproxy 12.1.1). MISP Guard now stops mitmproxy when it is unloaded while mitmproxy keeps running ([ADV_FSP.md](ADV_FSP.md) TSFI-3, [AGD_OPE.md](AGD_OPE.md) Section 3.1). | v1.5 |
 | Low | An error while reading the configuration file after a change notification (e.g. the file replaced at that moment) ended the watchdog thread: later changes of the configuration were silently not applied. The error is now recorded and the watcher keeps running. | v1.5 |
+| Low | The configuration reload ran in the thread of the watchdog observer, concurrently with the evaluation of the flows, and replaced the configuration and the parsed feeds in two assignments: a flow evaluated during a reload could read values of both configurations. No resulting bypass was identified. The reload now runs in the event loop of mitmproxy, between two hook invocations. | v1.5 |
 | Informational | The dependencies were not pinned and the continuous integration tested Python versions not supported by the evaluated mitmproxy version. `src/requirements.txt` now locks all the dependencies with their hashes and the continuous integration runs on Python 3.12 and 3.13. | v1.5 |
 
 The review of revision 1.4 of the evaluation document identified statements that did not match the code: galaxy clusters and analyst data were described as evaluated against every rule while only their distribution level is evaluated; the `[POST]/sightings/filterSightingUuidsForPush/[UUID]` endpoint was not listed; configuration changes were described as logged per attribute while the full loaded configuration is logged; log review scripts were mentioned that do not exist; access controls enforced by the operating system were described as TOE functions. These statements are corrected in this revision.

@@ -5,7 +5,7 @@
 | **Document** | Security Architecture (ADV_ARC.1) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v1.5 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Secure Initialisation
@@ -21,11 +21,13 @@ MISP Guard is loaded by mitmproxy as an addon. Its logging is configured from `l
 ## 3. Domain Separation
 Each HTTP flow is processed independently in the hooks invoked by mitmproxy, with its own classification and its own copy of the applicable rules (`get_rules`, `get_feed_rules`). The hooks run in the single event loop of mitmproxy, so two flows are never evaluated concurrently.
 
-**Configuration reload and concurrency**: a reload is triggered by `ConfigWatcher`, which runs in the thread of the watchdog observer and calls `configure()` from that thread, concurrently with the event loop. The new configuration is validated and fully parsed before it is applied, and is then applied by two successive assignments (`self.config`, then `self.feeds`). As a consequence:
-- A flow being evaluated during a reload can read values of the previous and of the new configuration: for example the request with the previous rules and the response with the new ones, or, for a few instructions, the new `config` with the previous `feeds`. A feed declared in the previous configuration and removed from the new one raises an error in that window, which rejects the flow (fail secure).
-- `enforce_proxy_options()` may update the mitmproxy options from the watchdog thread when the configuration is reloaded and an option has been changed in the meantime.
+**Configuration reload and concurrency**: the file system events of the configuration file are received by `ConfigWatcher` in the thread of the watchdog observer. That thread does not read or apply the configuration: `schedule_reload` hands the event over to the event loop of mitmproxy (`call_soon_threadsafe`), in which `reload_if_changed` and `configure` then run, like the hooks evaluating the flows. As a consequence:
+- A hook never evaluates a flow while the configuration is being replaced: each invocation of `request`, `response` or `server_connect` sees a single configuration, the previous or the new one, never a mix of both (`config`, `feeds`).
+- The `request` and `response` hooks of a flow are two separate invocations; a reload applied between them applies the new configuration to the response stage. Each stage is evaluated completely with one configuration, and the response stage evaluates the content it receives with the rules in force when it receives it.
+- `enforce_proxy_options()` also runs in the event loop when the configuration is reloaded.
+- If the reload cannot be scheduled (the event loop is closed because mitmproxy is stopping), the failure is recorded and the configuration in use is not changed.
 
-No path was identified by which this window allows a flow that neither the previous nor the new configuration allows, but the property has not been demonstrated (known open issue OI-1 of [AVA.md](AVA.md) Section 4). The recommended correction is to apply the reload in the event loop of mitmproxy and to replace the configuration and the parsed feeds in a single assignment.
+This is demonstrated by T-92 to T-94 of [ATE.md](ATE.md).
 
 ## 4. Non-Bypassability
 - **Network**: the MISP instances can only reach each other and the feed hosts through MISP Guard (OE.NETWORK).
@@ -47,7 +49,7 @@ The TLS implementation is a property of mitmproxy, outside the TOE.
 |-|-|-|
 | Secure initialisation (Section 1) | SS-2 Configuration Manager, SS-7 Audit | `configure`, `enforce_proxy_options`, module level logging set-up |
 | Self protection (Section 2) | SS-5 Message Processing, SS-7 Audit | `get_rules`, `get_feed_rules`, `get_*_from_message`, `sanitize_log_input`, `SafeFormatter` |
-| Domain separation (Section 3) | SS-1 Interception, SS-2 Configuration Manager | `request`, `response`, `configure`, `ConfigWatcher` |
+| Domain separation (Section 3) | SS-1 Interception, SS-2 Configuration Manager | `request`, `response`, `configure`, `ConfigWatcher`, `schedule_reload` |
 | Non-bypassability (Section 4) | SS-1 Interception, SS-4 Authorization | `server_connect`, `request`, `response`, `tcp_start`, `udp_start`, `websocket_start`, `enforce_proxy_options` |
 | TLS interception (Section 5) | Environment (mitmproxy) | None in the TSF |
 

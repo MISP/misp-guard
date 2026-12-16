@@ -52,11 +52,23 @@ class ConfigWatcher(FileSystemEventHandler):
         self.addon = addon
 
     def on_modified(self, event):
-        self.reload_if_changed(event.src_path)
+        self.schedule_reload(event.src_path)
 
     def on_moved(self, event):
         # editors often save a file by renaming a temporary copy over it
-        self.reload_if_changed(event.dest_path)
+        self.schedule_reload(event.dest_path)
+
+    def schedule_reload(self, path: str):
+        # called in the thread of the watchdog observer: the reload is run in
+        # the event loop of mitmproxy, where the hooks evaluating the flows
+        # run, so that each hook evaluates a flow with a single configuration
+        try:
+            ctx.master.event_loop.call_soon_threadsafe(self.reload_if_changed, path)
+        except Exception as e:
+            logger.error(
+                "failed to schedule the reload of the config file, keeping the previous configuration: %s"
+                % str(e)
+            )
 
     def reload_if_changed(self, path: str):
         if abspath(path) != abspath(ctx.options.config):
@@ -337,6 +349,9 @@ class MispGuard:
                 logger.error("failed to load config file: %s" % str(e))
                 exit(1)
 
+            # configure runs in the event loop of mitmproxy (at start-up, on
+            # an option change, and on a reload scheduled by the watcher), no
+            # hook evaluates a flow between these assignments
             self.config = config
             self.feeds = feeds
             self.config_checksum = hash(config_content)

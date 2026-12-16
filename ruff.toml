@@ -4,4 +4,6 @@ target-version = "py312"
 select = ["E4", "E7", "E9", "F", "I", "W", "S"]
 
 [lint.per-file-ignores]
-"src/test/**" = ["S101"]
+# S101: pytest assertions; S603: the tests run the TOE with fixed command
+# lines (`mitmdump` and the Python interpreter of the test environment)
+"src/test/**" = ["S101", "S603"]

@@ -80,22 +80,6 @@
         ]
     },
     {
-        "name": "push_edit_event_blocked_attribute_tags",
-        "host": "instance1-comp2.com",
-        "port": 443,
-        "url": "/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1",
-        "method": "POST",
-        "client": {
-            "ip": "20.0.0.2",
-            "port": 22
-        },
-        "fixture_file": "./test/fixtures/test_event_blocked_attribute_tags.json",
-        "expected_status_code": 403,
-        "expected_logs": [
-            "request blocked: [POST]/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1 - attribute with a blocked tag: tlp:red"
-        ]
-    },
-    {
         "name": "push_new_event_blocked_event_distribution",
         "host": "instance1-comp2.com",
         "port": 443,
@@ -121,7 +105,7 @@
             "ip": "20.0.0.2",
             "port": 22
         },
-        "fixture_file": "./test/fixtures/test_event_blocked_attribute_tags.json",
+        "fixture_file": "./test/fixtures/test_event_blocked_object_attribute_tags.json",
         "expected_status_code": 403,
         "expected_logs": [
             "request blocked: [POST]/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1 - attribute with a blocked tag: tlp:red"
@@ -384,7 +368,7 @@
         ]
     },
     {
-        "name": "push_new_event_blocked_object_attribute_type",
+        "name": "push_new_event_blocked_attribute_type",
         "host": "instance1-comp2.com",
         "port": 443,
         "url": "/events/add/metadata:1",
@@ -394,6 +378,22 @@
             "port": 22
         },
         "fixture_file": "./test/fixtures/test_event_blocked_attribute_type.json",
+        "expected_status_code": 403,
+        "expected_logs": [
+            "request blocked: [POST]/events/add/metadata:1 - attribute with a blocked type: passport-number"
+        ]
+    },
+    {
+        "name": "push_new_event_blocked_object_attribute_type",
+        "host": "instance1-comp2.com",
+        "port": 443,
+        "url": "/events/add/metadata:1",
+        "method": "POST",
+        "client": {
+            "ip": "20.0.0.2",
+            "port": 22
+        },
+        "fixture_file": "./test/fixtures/test_event_blocked_object_attribute_type.json",
         "expected_status_code": 403,
         "expected_logs": [
             "request blocked: [POST]/events/add/metadata:1 - attribute with a blocked type: passport-number"
@@ -410,6 +410,22 @@
             "port": 22
         },
         "fixture_file": "./test/fixtures/test_event_blocked_attribute_type.json",
+        "expected_status_code": 403,
+        "expected_logs": [
+            "request blocked: [POST]/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1 - attribute with a blocked type: passport-number"
+        ]
+    },
+    {
+        "name": "push_edit_event_blocked_object_attribute_type",
+        "host": "instance1-comp2.com",
+        "port": 443,
+        "url": "/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1",
+        "method": "POST",
+        "client": {
+            "ip": "20.0.0.2",
+            "port": 22
+        },
+        "fixture_file": "./test/fixtures/test_event_blocked_object_attribute_type.json",
         "expected_status_code": 403,
         "expected_logs": [
             "request blocked: [POST]/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56/metadata:1 - attribute with a blocked type: passport-number"
@@ -1034,22 +1050,6 @@
         "fixture_file": "./test/fixtures/test_filter_analyst_data_for_push_non-blocked.json",
         "expected_status_code": 200,
         "expected_logs": []
-    },
-    {
-        "name": "push_new_event_blocked_distribution",
-        "host": "instance1-comp2.com",
-        "port": 443,
-        "url": "/events/add/metadata:1",
-        "method": "POST",
-        "client": {
-            "ip": "20.0.0.2",
-            "port": 22
-        },
-        "fixture_file": "./test/fixtures/test_event_blocked_event_distribution.json",
-        "expected_status_code": 403,
-        "expected_logs": [
-            "request blocked: [POST]/events/add/metadata:1 - event has blocked distribution level: 0"
-        ]
     },
     {
         "name": "push_new_event_report_blocked_distribution",

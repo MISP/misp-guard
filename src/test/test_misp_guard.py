@@ -1,11 +1,11 @@
-import pytest
 import json
-from mitmproxy.test import tflow
-from mitmproxy.test import taddons
-from mitmproxy.test import tutils
-from mitmproxy.http import Headers
+
+import pytest
 from mitmproxy import connection
+from mitmproxy.http import Headers
 from mitmproxy.proxy import server_hooks
+from mitmproxy.test import taddons, tflow, tutils
+
 from .. import mispguard
 
 
@@ -26,9 +26,10 @@ def mispguard_server_hooks_data(host: str, port: int):
     Builds the `server_connect` hook data for the given destination.
     """
     server = connection.Server(address=(host, port))
-    return server_hooks.ServerConnectionHookData(server=server, client=connection.Client(
-        peername=("10.0.0.1", 22), sockname=("", 0)
-    ))
+    return server_hooks.ServerConnectionHookData(
+        server=server,
+        client=connection.Client(peername=("10.0.0.1", 22), sockname=("", 0)),
+    )
 
 
 class TestMispGuard:
@@ -256,9 +257,7 @@ class TestMispGuard:
             "endpoint %s is not enabled for instance instance_1_2, "
             "set `allow_sightings: true` to allow it" % path in caplog.text
         )
-        assert (
-            "request blocked: [POST]%s - endpoint not allowed" % path in caplog.text
-        )
+        assert "request blocked: [POST]%s - endpoint not allowed" % path in caplog.text
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
@@ -313,7 +312,10 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert "request from allowed url - skipping further processing" in caplog.text
         assert "response from allowed url - skipping further processing" in caplog.text
-        assert "domain snort-org-site.s3.amazonaws.com was allowed by the allowlist" in caplog.text
+        assert (
+            "domain snort-org-site.s3.amazonaws.com was allowed by the allowlist"
+            in caplog.text
+        )
         assert flow.response.status_code == 200
 
     @pytest.mark.asyncio
@@ -368,7 +370,10 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert "request from allowed url - skipping further processing" in caplog.text
         assert "response from allowed url - skipping further processing" in caplog.text
-        assert "url http://www.dan.me.uk:443/torlist/?exit was allowed by the allowlist" in caplog.text
+        assert (
+            "url http://www.dan.me.uk:443/torlist/?exit was allowed by the allowlist"
+            in caplog.text
+        )
         assert flow.response.status_code == 200
 
     @pytest.mark.asyncio
@@ -490,9 +495,16 @@ class TestMispGuard:
 
         assert flow.response.status_code == 403
 
-    def feed_flow(self, path: str, fixture_file: str = None, status_code: int = 200,
-                  host: str = "feed1.com", port: int = 443, method: bytes = b"GET",
-                  client_ip: str = "10.0.0.1"):
+    def feed_flow(
+        self,
+        path: str,
+        fixture_file: str = None,
+        status_code: int = 200,
+        host: str = "feed1.com",
+        port: int = 443,
+        method: bytes = b"GET",
+        client_ip: str = "10.0.0.1",
+    ):
         """
         Builds a feed fetch flow, optionally with the response body loaded from
         a fixture file.
@@ -864,9 +876,7 @@ class TestMispGuard:
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_feed_event_attribute_required_taxonomy_non_allowed_tag(
-        self, caplog
-    ):
+    async def test_feed_event_attribute_required_taxonomy_non_allowed_tag(self, caplog):
         """
         Test that a feed event is blocked if one of its attributes holds a
         non-allowed tag of a required taxonomy, even if the event itself holds
@@ -1033,7 +1043,8 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert (
             "request blocked: [GET]/doc/misp/feed-osint/"
-            "1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a008.json - %s" % expected_log
+            "1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a008.json - %s"
+            % expected_log
             in caplog.text
         )
         assert flow.response.status_code == 403
@@ -1162,7 +1173,9 @@ class TestMispGuard:
         caplog.set_level("INFO")
         mispguard = self.load_mispguard()
 
-        flow = self.feed_flow("/feeds/misp/hashes.csv", host="feed2.com", method=b"POST")
+        flow = self.feed_flow(
+            "/feeds/misp/hashes.csv", host="feed2.com", method=b"POST"
+        )
         mispguard.request(flow)
 
         assert "MispGuard initialized" in caplog.text
@@ -1243,9 +1256,7 @@ class TestMispGuard:
         caplog.set_level("INFO")
         mispguard = self.load_mispguard()
 
-        flow = self.feed_flow(
-            "/doc/misp/feed-osint/manifest.json", status_code=304
-        )
+        flow = self.feed_flow("/doc/misp/feed-osint/manifest.json", status_code=304)
         mispguard.request(flow)
         mispguard.response(flow)
 
@@ -1362,16 +1373,16 @@ class TestMispGuard:
         mispguard.request(flow)
         mispguard.response(flow)
 
-        assert (
-            flow.response.status_code == scenario["expected_status_code"]
-        ), f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        assert flow.response.status_code == scenario["expected_status_code"], (
+            f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        )
         assert "MispGuard initialized" in caplog.text
         for expected_log in scenario["expected_logs"]:
             # debug logs
             # print(caplog.text)
-            assert (
-                expected_log in caplog.text
-            ), f"expected log {expected_log} not found for scenario {scenario['name']}"
+            assert expected_log in caplog.text, (
+                f"expected log {expected_log} not found for scenario {scenario['name']}"
+            )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("scenario", load_push_scenarios(), ids=lambda s: s["name"])
@@ -1407,15 +1418,15 @@ class TestMispGuard:
         mispguard.request(flow)
         mispguard.response(flow)
 
-        assert (
-            flow.response.status_code == scenario["expected_status_code"]
-        ), f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        assert flow.response.status_code == scenario["expected_status_code"], (
+            f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        )
         assert "MispGuard initialized" in caplog.text
         for expected_log in scenario["expected_logs"]:
             # print(caplog.text)
-            assert (
-                expected_log in caplog.text
-            ), f"expected log {expected_log} not found for scenario {scenario['name']}"
+            assert expected_log in caplog.text, (
+                f"expected log {expected_log} not found for scenario {scenario['name']}"
+            )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

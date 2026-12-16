@@ -3,24 +3,29 @@ This script filters out MISP events based on a set of rules.
 The rules are defined in a JSON file.
 """
 
-from functools import lru_cache
-from mitmproxy import http, ctx, connection
-from mitmproxy.proxy import server_hooks
-from jsonschema import validate, Draft202012Validator
 import json
-import re
-from os.path import exists, abspath, dirname
-from urllib.parse import urlparse
 import logging
 import logging.config
-import yaml
 import re
+from functools import lru_cache
+from os import makedirs
+from os.path import abspath, dirname, exists
+from urllib.parse import urlparse
 
-from watchdog.observers import Observer
+import yaml
+from jsonschema import Draft202012Validator, validate
+from mitmproxy import ctx, http
+from mitmproxy.proxy import server_hooks
 from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 with open("logging.yaml", "r") as f:
     yaml_config = yaml.safe_load(f.read())
+    for handler in (yaml_config or {}).get("handlers", {}).values():
+        if isinstance(handler, dict) and handler.get("filename"):
+            log_dir = dirname(handler["filename"])
+            if log_dir:
+                makedirs(log_dir, exist_ok=True)
     logging.config.dictConfig(yaml_config)
 
 
@@ -646,8 +651,7 @@ class MispGuard:
             # ingested by MISP, its content cannot be evaluated reliably
             return self.forbidden(
                 flow,
-                "unexpected feed response status code %d"
-                % flow.response.status_code,
+                "unexpected feed response status code %d" % flow.response.status_code,
             )
 
         if flow.response.status_code != 200:
@@ -1025,7 +1029,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in event["Event"]:
+        if "Tag" not in event["Event"]:
             raise ForbiddenException("event is missing required taxonomies")
 
         for required_taxonomy in taxonomies_rules["required_taxonomies"]:
@@ -1056,7 +1060,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in attribute and not inherit_event_taxonomies:
+        if "Tag" not in attribute and not inherit_event_taxonomies:
             raise ForbiddenException("attribute is missing required taxonomies")
 
         tags = attribute.get("Tag", [])
@@ -1108,11 +1112,9 @@ class MispGuard:
             return True
 
         for tag in tags:
-            if tag["name"].lower().startswith(
-                required_taxonomy.lower() + ":"
-            ) and tag["name"].lower() not in [
-                allowed_tag.lower() for allowed_tag in allowed_tags
-            ]:
+            if tag["name"].lower().startswith(required_taxonomy.lower() + ":") and tag[
+                "name"
+            ].lower() not in [allowed_tag.lower() for allowed_tag in allowed_tags]:
                 raise ForbiddenException(
                     "%s has a non-allowed tag of required taxonomy %s: %s"
                     % (entity, required_taxonomy, tag["name"])
@@ -1145,7 +1147,10 @@ class MispGuard:
         self, blocked_sharing_groups_uuids: list, event: dict
     ) -> None:
         if blocked_sharing_groups_uuids and "SharingGroup" in event["Event"]:
-            if event["Event"]["SharingGroup"]["uuid"].lower() in [blocked_sharing_groups_uuid.lower() for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids]:
+            if event["Event"]["SharingGroup"]["uuid"].lower() in [
+                blocked_sharing_groups_uuid.lower()
+                for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids
+            ]:
                 raise ForbiddenException(
                     "event has blocked sharing group uuid: %s"
                     % event["Event"]["SharingGroup"]["uuid"]

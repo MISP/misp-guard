@@ -314,7 +314,7 @@ The rules are checked in two stages:
 ### Installation
 ```bash
 $ git clone https://github.com/MISP/misp-guard.git
-$ cd src/
+$ cd misp-guard/src/
 $ apt install python3.12-venv
 $ python3.12 -m venv .venv
 $ source .venv/bin/activate

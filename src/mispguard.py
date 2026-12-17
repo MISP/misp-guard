@@ -3,21 +3,20 @@ This script filters out MISP events based on a set of rules.
 The rules are defined in a JSON file.
 """
 
-from functools import lru_cache
-from mitmproxy import http, ctx, connection
-from mitmproxy.proxy import server_hooks
-from jsonschema import validate, Draft202012Validator
 import json
-import re
-from os.path import exists, abspath, dirname
-from urllib.parse import urlparse
 import logging
 import logging.config
-import yaml
 import re
+from functools import lru_cache, wraps
+from os.path import abspath, dirname, exists
+from urllib.parse import urlparse
 
-from watchdog.observers import Observer
+import yaml
+from jsonschema import Draft202012Validator, ValidationError, validate
+from mitmproxy import ctx, http, tcp, udp
+from mitmproxy.proxy import server_hooks
 from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
 
 with open("logging.yaml", "r") as f:
     yaml_config = yaml.safe_load(f.read())
@@ -53,18 +52,63 @@ class ConfigWatcher(FileSystemEventHandler):
         self.addon = addon
 
     def on_modified(self, event):
-        self.reload_if_changed(event.src_path)
+        self.schedule_reload(event.src_path)
 
     def on_moved(self, event):
         # editors often save a file by renaming a temporary copy over it
-        self.reload_if_changed(event.dest_path)
+        self.schedule_reload(event.dest_path)
+
+    def schedule_reload(self, path: str):
+        # called in the thread of the watchdog observer: the reload is run in
+        # the event loop of mitmproxy, where the hooks evaluating the flows
+        # run, so that each hook evaluates a flow with a single configuration
+        try:
+            ctx.master.event_loop.call_soon_threadsafe(self.reload_if_changed, path)
+        except Exception as e:
+            logger.error(
+                "failed to schedule the reload of the config file, keeping the previous configuration: %s"
+                % str(e)
+            )
 
     def reload_if_changed(self, path: str):
-        if abspath(path) == abspath(ctx.options.config):
-            # check if the config file was modified
-            if self.addon.config_checksum != hash(open(ctx.options.config).read()):
-                logger.info(f"{ctx.options.config} modified, reloading addon...")
-                self.addon.configure(True)
+        if abspath(path) != abspath(ctx.options.config):
+            return
+        # watchdog does not catch the exceptions of a handler, one would stop
+        # the watcher and the later changes would never be applied
+        try:
+            with open(ctx.options.config) as f:
+                content = f.read()
+        except OSError as e:
+            logger.error(
+                "failed to read config file %s, keeping the previous configuration: %s"
+                % (ctx.options.config, str(e))
+            )
+            return
+        # check if the config file was modified
+        if self.addon.config_checksum != hash(content):
+            logger.info(f"{ctx.options.config} modified, reloading addon...")
+            self.addon.configure(True)
+
+
+def fail_closed(hook):
+    """
+    Rejects the flow when a hook raises an unexpected exception. mitmproxy
+    logs the exceptions raised by an addon hook and lets the flow continue,
+    so an exception escaping a hook would forward the flow unevaluated.
+    """
+
+    @wraps(hook)
+    def wrapper(self, data):
+        try:
+            return hook(self, data)
+        except Exception as ex:
+            logger.error(
+                "unexpected error in the %s hook, rejecting: %s"
+                % (hook.__name__, repr(ex))
+            )
+            self.reject_after_error(hook.__name__, data)
+
+    return wrapper
 
 
 class MISPHTTPFlow(http.HTTPFlow):
@@ -199,7 +243,45 @@ class MispGuard:
             },
         ]
 
+    # mitmproxy options that would relay traffic without presenting it to the
+    # HTTP hooks: raw TCP/UDP, WebSockets and ignored hosts
+    ENFORCED_PROXY_OPTIONS = {
+        "rawtcp": False,
+        "websocket": False,
+        "tcp_hosts": [],
+        "udp_hosts": [],
+        "ignore_hosts": [],
+        "allow_hosts": [],
+    }
+
+    def enforce_proxy_options(self) -> bool:
+        """
+        Resets the mitmproxy options that would let non HTTP traffic bypass
+        the addon. Returns True if an option was changed, the change triggers
+        a new `configure` call.
+        """
+        updates = {}
+        for name, value in self.ENFORCED_PROXY_OPTIONS.items():
+            if name not in ctx.options:
+                continue
+            current = getattr(ctx.options, name)
+            if (list(current) if isinstance(value, list) else current) != value:
+                logger.info(
+                    "mitmproxy option %s set to %r, non HTTP traffic is not allowed"
+                    % (name, value)
+                )
+                updates[name] = value
+
+        if updates:
+            ctx.options.update(**updates)
+            return True
+
+        return False
+
     def configure(self, updated):
+        if self.enforce_proxy_options():
+            return
+
         if ctx.options.config and exists(ctx.options.config):
             try:
                 with open("config.schema.json", "r") as file:
@@ -240,6 +322,21 @@ class MispGuard:
                 # match the most specific feed base path first
                 feeds.sort(key=lambda feed: len(feed["path"]), reverse=True)
 
+            except ValidationError as e:
+                # log only the failing value path and the error message, not
+                # the schema
+                error = "invalid configuration: %s (at: %s)" % (
+                    e.message,
+                    "/".join(str(p) for p in e.absolute_path) or "/",
+                )
+                if self.config:
+                    logger.error(
+                        "failed to reload config file, keeping the previous configuration: %s"
+                        % error
+                    )
+                    return
+                logger.error("failed to load config file: %s" % error)
+                exit(1)
             except Exception as e:
                 if self.config:
                     # a running guard keeps enforcing the last valid
@@ -252,6 +349,9 @@ class MispGuard:
                 logger.error("failed to load config file: %s" % str(e))
                 exit(1)
 
+            # configure runs in the event loop of mitmproxy (at start-up, on
+            # an option change, and on a reload scheduled by the watcher), no
+            # hook evaluates a flow between these assignments
             self.config = config
             self.feeds = feeds
             self.config_checksum = hash(config_content)
@@ -286,7 +386,26 @@ class MispGuard:
         logger.info("MispGuard shutting down")
         self.observer.stop()
         self.observer.join()
+        self.stop_proxy_if_unloaded()
 
+    def stop_proxy_if_unloaded(self):
+        # mitmproxy also calls done when it unloads the addon without exiting,
+        # e.g. when the script file is modified. A new version that fails to
+        # load would leave mitmproxy forwarding every flow without the addon:
+        # stop mitmproxy instead, MISP Guard has to be restarted.
+        try:
+            master = ctx.master
+        except AttributeError:
+            return
+        if master.should_exit.is_set():
+            return
+        logger.error(
+            "MispGuard unloaded while mitmproxy is running, stopping mitmproxy; "
+            "restart MISP Guard to resume the traffic"
+        )
+        master.shutdown()
+
+    @fail_closed
     def server_connect(self, data: server_hooks.ServerConnectionHookData):
         dst_host, dst_port = data.server.address
 
@@ -311,6 +430,68 @@ class MispGuard:
 
         data.server.error = "connection not allowed."
 
+    @fail_closed
+    def tcp_start(self, flow: tcp.TCPFlow) -> None:
+        """
+        Non HTTP traffic is not presented to the HTTP hooks. The proxy options
+        enforced in `configure` prevent it from being relayed; these hooks are
+        a second line of defence that records it and drops its content, as
+        mitmproxy does not stop a killed TCP, UDP or WebSocket flow.
+        """
+        self.forbidden_connection(flow, "TCP")
+
+    @fail_closed
+    def tcp_message(self, flow: tcp.TCPFlow) -> None:
+        flow.messages[-1].content = b""
+
+    @fail_closed
+    def udp_start(self, flow: udp.UDPFlow) -> None:
+        self.forbidden_connection(flow, "UDP")
+
+    @fail_closed
+    def udp_message(self, flow: udp.UDPFlow) -> None:
+        flow.messages[-1].content = b""
+
+    @fail_closed
+    def websocket_start(self, flow: http.HTTPFlow) -> None:
+        self.forbidden_connection(flow, "WebSocket")
+
+    @fail_closed
+    def websocket_message(self, flow: http.HTTPFlow) -> None:
+        flow.websocket.messages[-1].drop()
+
+    def reject_after_error(self, hook: str, data) -> None:
+        """
+        Fail secure action of `fail_closed`, it must not raise.
+        """
+        try:
+            if hook == "server_connect":
+                data.server.error = "connection not allowed."
+            elif hook in ("request", "response"):
+                data.metadata["mispguard_blocked"] = True
+                data.response = http.Response.make(
+                    403, b"Forbidden", {"Content-Type": "text/plain"}
+                )
+                self.forbidden(data, "unexpected error, rejecting %s" % hook)
+            elif hook in ("tcp_message", "udp_message"):
+                data.messages[-1].content = b""
+            elif hook == "websocket_message":
+                data.websocket.messages[-1].drop()
+        except Exception as ex:
+            logger.error("failed to reject after an error in %s: %s" % (hook, repr(ex)))
+
+    def forbidden_connection(self, flow, protocol: str) -> None:
+        server = flow.server_conn.address
+        logger.error(
+            "request blocked: [%s]%s - non HTTP traffic not allowed - source: %s"
+            % (
+                protocol,
+                "%s:%s" % server if server else "unknown",
+                self.get_source(flow),
+            )
+        )
+
+    @fail_closed
     def request(self, flow: http.HTTPFlow) -> None:
         feed = self.get_feed(flow)
         if feed is not None:
@@ -358,6 +539,7 @@ class MispGuard:
                     logger.info(
                         "request from allowed url - skipping further processing"
                     )
+                    return self.allowed(flow, "request")
             except ForbiddenException as ex:
                 logger.error(ex)
                 return self.forbidden(flow, str(ex))
@@ -365,7 +547,12 @@ class MispGuard:
                 logger.error(ex)
                 return self.forbidden(flow, "unexpected error, rejecting request")
 
+    @fail_closed
     def response(self, flow: http.HTTPFlow) -> None:
+        if flow.metadata.get("mispguard_blocked"):
+            # the response is the 403 set by the TOE when it rejected the
+            # request, the rejection is already recorded
+            return
         feed = self.get_feed(flow)
         if feed is not None:
             try:
@@ -405,6 +592,7 @@ class MispGuard:
                     logger.info(
                         "response from allowed url - skipping further processing"
                     )
+                    return self.allowed(flow, "response")
             except ForbiddenException as ex:
                 logger.error(ex)
                 return self.forbidden(flow, str(ex))
@@ -646,8 +834,7 @@ class MispGuard:
             # ingested by MISP, its content cannot be evaluated reliably
             return self.forbidden(
                 flow,
-                "unexpected feed response status code %d"
-                % flow.response.status_code,
+                "unexpected feed response status code %d" % flow.response.status_code,
             )
 
         if flow.response.status_code != 200:
@@ -972,10 +1159,8 @@ class MispGuard:
         self.check_blocked_analyst_data_distribution_levels(
             rules["blocked_distribution_levels"], analyst_data
         )
-        # TODO: MISP does not support sharing group UUIDs for analyst data
-        # self.check_blocked_analyst_data_sharing_groups_uuids(
-        #     rules["blocked_sharing_groups_uuids"], analyst_data
-        # )
+        # MISP does not provide sharing group UUIDs for analyst data, the
+        # blocked_sharing_groups_uuids rule does not apply to them
 
     def check_analyst_relationship_rules(
         self, rules: dict, analyst_relationship: dict
@@ -1014,10 +1199,8 @@ class MispGuard:
                 rules, analyst_relationship["related_object"]
             )
 
-        # TODO: MISP does not support have sharing group UUIDs for analyst data
-        # self.check_blocked_analyst_data_sharing_groups_uuids(
-        #     rules["blocked_sharing_groups_uuids"], analyst_relationship
-        # )
+        # MISP does not provide sharing group UUIDs for analyst data, the
+        # blocked_sharing_groups_uuids rule does not apply to them
 
     def check_event_required_taxonomies(
         self, taxonomies_rules: dict, event: dict
@@ -1027,7 +1210,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in event["Event"]:
+        if "Tag" not in event["Event"]:
             raise ForbiddenException("event is missing required taxonomies")
 
         for required_taxonomy in taxonomies_rules["required_taxonomies"]:
@@ -1058,7 +1241,7 @@ class MispGuard:
         if len(taxonomies_rules["required_taxonomies"]) == 0:
             return True
 
-        if not "Tag" in attribute and not inherit_event_taxonomies:
+        if "Tag" not in attribute and not inherit_event_taxonomies:
             raise ForbiddenException("attribute is missing required taxonomies")
 
         tags = attribute.get("Tag", [])
@@ -1110,11 +1293,9 @@ class MispGuard:
             return True
 
         for tag in tags:
-            if tag["name"].lower().startswith(
-                required_taxonomy.lower() + ":"
-            ) and tag["name"].lower() not in [
-                allowed_tag.lower() for allowed_tag in allowed_tags
-            ]:
+            if tag["name"].lower().startswith(required_taxonomy.lower() + ":") and tag[
+                "name"
+            ].lower() not in [allowed_tag.lower() for allowed_tag in allowed_tags]:
                 raise ForbiddenException(
                     "%s has a non-allowed tag of required taxonomy %s: %s"
                     % (entity, required_taxonomy, tag["name"])
@@ -1147,7 +1328,10 @@ class MispGuard:
         self, blocked_sharing_groups_uuids: list, event: dict
     ) -> None:
         if blocked_sharing_groups_uuids and "SharingGroup" in event["Event"]:
-            if event["Event"]["SharingGroup"]["uuid"].lower() in [blocked_sharing_groups_uuid.lower() for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids]:
+            if event["Event"]["SharingGroup"]["uuid"].lower() in [
+                blocked_sharing_groups_uuid.lower()
+                for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids
+            ]:
                 raise ForbiddenException(
                     "event has blocked sharing group uuid: %s"
                     % event["Event"]["SharingGroup"]["uuid"]
@@ -1335,18 +1519,6 @@ class MispGuard:
                 % analyst_data["distribution"]
             )
 
-    def check_blocked_analyst_data_sharing_groups_uuids(
-        self, blocked_sharing_groups_uuids: list, analyst_data: dict
-    ) -> None:
-        if analyst_data["SharingGroup"]["uuid"].lower() in [
-            blocked_sharing_groups_uuid.lower()
-            for blocked_sharing_groups_uuid in blocked_sharing_groups_uuids
-        ]:
-            raise ForbiddenException(
-                "analyst data has blocked sharing group uuid: %s"
-                % analyst_data["SharingGroup"]["uuid"]
-            )
-
     def forbidden(
         self, flow: MISPHTTPFlow, message: str = "endpoint not allowed"
     ) -> None:
@@ -1375,6 +1547,12 @@ class MispGuard:
     def get_source(self, flow: http.HTTPFlow) -> str:
         src_ip = flow.client_conn.peername[0]
         src_instance_id = getattr(flow, "src_instance_id", None)
+        if src_instance_id is None:
+            # flows not enriched, e.g. allowlisted or rejected before the
+            # classification, are recorded with the declared source instance
+            src_instance_id = (
+                (self.config or {}).get("instances_host_mapping", {}).get(src_ip)
+            )
         if src_instance_id is not None:
             return "%s (%s)" % (src_ip, src_instance_id)
 
@@ -1407,7 +1585,8 @@ class MispGuard:
 
         return self.config["instances_host_mapping"][flow.request.host]
 
-    @lru_cache
+    # the flow based checks are not cached, a cache keyed by the flow would
+    # keep the processed flows (and their message bodies) referenced in memory
     def can_reach_dst_host_port(self, flow: MISPHTTPFlow) -> bool:
         logger.debug(
             "host reach check - src: %s, dst: %s:%d"
@@ -1417,17 +1596,8 @@ class MispGuard:
         if flow.request.port == self.config["instances"][flow.dst_instance_id]["port"]:
             return True
 
-        logger.error(
-            "request blocked: [%s]%s - %s"
-            % (
-                flow.request.method,
-                flow.request.path,
-                "destination port is not allowed",
-            )
-        )
-        return False
+        raise ForbiddenException("destination port is not allowed")
 
-    @lru_cache
     def can_reach_compartment(self, flow: MISPHTTPFlow) -> bool:
         logger.debug(
             "compartment reach check - src: %s, dst: %s"
@@ -1440,11 +1610,7 @@ class MispGuard:
         ):
             return True
 
-        logger.error(
-            "request blocked: [%s]%s - %s"
-            % (flow.request.method, flow.request.path, "cannot reach compartment")
-        )
-        return False
+        raise ForbiddenException("cannot reach compartment")
 
     @lru_cache
     def is_allowed_endpoint(self, method: str, path: str) -> bool:

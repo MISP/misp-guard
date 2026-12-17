@@ -1,0 +1,26 @@
+# Code owners of MISP Guard.
+#
+# The repository rules require the approval of a code owner for every pull
+# request changing these paths (docs/eal4/ALC.md Section 1.5). The team must
+# have write access to the repository and at least two members, as the
+# approval of the author of a pull request is not counted.
+#
+# The last matching pattern takes precedence.
+
+# Default owner of every file
+*                           @MISP/misp-guard-maintainers
+
+# Security code (TSF) and its configuration
+/src/mispguard.py           @MISP/misp-guard-maintainers
+/src/config.schema.json     @MISP/misp-guard-maintainers
+/src/logging.yaml           @MISP/misp-guard-maintainers
+/src/requirements*          @MISP/misp-guard-maintainers
+
+# Build, continuous integration and quality gates, including this file
+/.github/                   @MISP/misp-guard-maintainers
+/ruff.toml                  @MISP/misp-guard-maintainers
+/src/.coveragerc            @MISP/misp-guard-maintainers
+
+# Evaluation evidence and security policy
+/docs/eal4/                 @MISP/misp-guard-maintainers
+/SECURITY.md                @MISP/misp-guard-maintainers

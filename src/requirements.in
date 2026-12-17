@@ -1,0 +1,6 @@
+# Direct dependencies of MISP Guard, pinned to the evaluated versions.
+# requirements.txt is generated from this file, see its header.
+mitmproxy==12.1.1
+jsonschema[format]==4.24.0
+pyyaml==6.0.2
+watchdog==6.0.0

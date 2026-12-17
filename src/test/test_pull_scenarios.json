@@ -444,7 +444,7 @@
         "expected_logs": []
     },
     {
-        "name": "pull_galaxy_blocked_distribution_evel",
+        "name": "pull_galaxy_blocked_distribution_level",
         "host": "instance1-comp4.com",
         "port": 443,
         "url": "/galaxy_clusters/view/8faab056-4212-4e80-8b54-b7eadec6b739",
@@ -553,7 +553,7 @@
         "name": "pull_analyst_note_non-blocked",
         "host": "instance1-comp1.com",
         "port": 443,
-        "url": "/analyst_data/index/Opinion/uuid[]:9c0e3e20-b1ea-4473-81d2-845c4399c36d.json",
+        "url": "/analyst_data/index/Note/uuid[]:9c0e3e20-b1ea-4473-81d2-845c4399c36d.json",
         "method": "GET",
         "client": {
             "ip": "10.0.0.1",

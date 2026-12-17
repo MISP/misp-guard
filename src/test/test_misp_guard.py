@@ -1,11 +1,27 @@
-import pytest
+import asyncio
+import io
 import json
-from mitmproxy.test import tflow
-from mitmproxy.test import taddons
-from mitmproxy.test import tutils
-from mitmproxy.http import Headers
+import logging
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from logging.handlers import TimedRotatingFileHandler
+
+import pytest
 from mitmproxy import connection
+from mitmproxy.http import Headers
 from mitmproxy.proxy import server_hooks
+from mitmproxy.test import taddons, tflow, tutils
+from watchdog.events import FileModifiedEvent
+
 from .. import mispguard
 
 
@@ -26,9 +42,10 @@ def mispguard_server_hooks_data(host: str, port: int):
     Builds the `server_connect` hook data for the given destination.
     """
     server = connection.Server(address=(host, port))
-    return server_hooks.ServerConnectionHookData(server=server, client=connection.Client(
-        peername=("10.0.0.1", 22), sockname=("", 0)
-    ))
+    return server_hooks.ServerConnectionHookData(
+        server=server,
+        client=connection.Client(peername=("10.0.0.1", 22), sockname=("", 0)),
+    )
 
 
 class TestMispGuard:
@@ -42,7 +59,8 @@ class TestMispGuard:
         self.addons = []
         yield
         for addon in self.addons:
-            addon.done()
+            addon.observer.stop()
+            addon.observer.join()
 
     def load_mispguard(self) -> mispguard.MispGuard:
         mg = mispguard.MispGuard()
@@ -256,9 +274,7 @@ class TestMispGuard:
             "endpoint %s is not enabled for instance instance_1_2, "
             "set `allow_sightings: true` to allow it" % path in caplog.text
         )
-        assert (
-            "request blocked: [POST]%s - endpoint not allowed" % path in caplog.text
-        )
+        assert "request blocked: [POST]%s - endpoint not allowed" % path in caplog.text
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
@@ -313,8 +329,20 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert "request from allowed url - skipping further processing" in caplog.text
         assert "response from allowed url - skipping further processing" in caplog.text
-        assert "domain snort-org-site.s3.amazonaws.com was allowed by the allowlist" in caplog.text
+        assert (
+            "domain snort-org-site.s3.amazonaws.com was allowed by the allowlist"
+            in caplog.text
+        )
         assert flow.response.status_code == 200
+        # allowlisted flows are recorded like the other allowed flows
+        assert (
+            "request allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)"
+            in caplog.text
+        )
+        assert (
+            "response allowed: [GET]/test.txt - source: 20.0.0.2 (instance_2_2)"
+            in caplog.text
+        )
 
     @pytest.mark.asyncio
     async def test_allowed_url_from_unknown_src_is_blocked(self, caplog):
@@ -368,7 +396,10 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert "request from allowed url - skipping further processing" in caplog.text
         assert "response from allowed url - skipping further processing" in caplog.text
-        assert "url http://www.dan.me.uk:443/torlist/?exit was allowed by the allowlist" in caplog.text
+        assert (
+            "url http://www.dan.me.uk:443/torlist/?exit was allowed by the allowlist"
+            in caplog.text
+        )
         assert flow.response.status_code == 200
 
     @pytest.mark.asyncio
@@ -485,14 +516,271 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert (
             "request blocked: [GET]/users/view/me.json - destination port is not allowed"
-            in caplog.text
+            " - source: 20.0.0.2 (instance_2_2)" in caplog.text
         )
+        # a single record per blocked request
+        assert caplog.text.count("request blocked") == 1
 
         assert flow.response.status_code == 403
 
-    def feed_flow(self, path: str, fixture_file: str = None, status_code: int = 200,
-                  host: str = "feed1.com", port: int = 443, method: bytes = b"GET",
-                  client_ip: str = "10.0.0.1"):
+    @pytest.mark.asyncio
+    async def test_compartment_not_reachable(self, caplog):
+        """
+        Test that a request towards a compartment the source compartment
+        cannot reach is blocked, with a single record including the source.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        mock_request = tutils.treq(
+            port=443,
+            host="instance1-comp2.com",
+            path="/users/view/me.json",
+            method=b"GET",
+        )
+
+        flow = tflow.tflow(req=mock_request)
+        # compartment_3 cannot reach compartment_2
+        flow.client_conn.peername = ("30.0.0.1", "22")
+        mispguard.request(flow)
+
+        assert (
+            "request blocked: [GET]/users/view/me.json - cannot reach compartment"
+            " - source: 30.0.0.1 (instance_1_3)" in caplog.text
+        )
+        assert caplog.text.count("request blocked") == 1
+        assert flow.response.status_code == 403
+
+    def test_non_http_proxy_options_are_enforced(self, caplog):
+        """
+        The mitmproxy options that would relay non HTTP traffic without
+        presenting it to the HTTP hooks are reset, also when set later.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        for name, value in mg.ENFORCED_PROXY_OPTIONS.items():
+            current = getattr(self.tctx.options, name)
+            assert (list(current) if isinstance(value, list) else current) == value
+
+        caplog.clear()
+        self.tctx.options.update(rawtcp=True, tcp_hosts=["instance1-comp1.com"])
+
+        assert self.tctx.options.rawtcp is False
+        assert list(self.tctx.options.tcp_hosts) == []
+        assert (
+            "mitmproxy option rawtcp set to False, non HTTP traffic is not allowed"
+            in caplog.text
+        )
+
+    @pytest.mark.parametrize(
+        "protocol, make_flow",
+        [("TCP", tflow.ttcpflow), ("UDP", tflow.tudpflow)],
+    )
+    def test_non_http_flow_is_blocked(self, protocol, make_flow, caplog):
+        """
+        Second line of defence: a raw TCP or UDP flow is recorded and its
+        messages are not relayed.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = make_flow()
+        getattr(mg, protocol.lower() + "_start")(flow)
+        for _ in flow.messages:
+            getattr(mg, protocol.lower() + "_message")(flow)
+
+        assert (
+            "request blocked: [%s]%s:%s - non HTTP traffic not allowed"
+            % ((protocol,) + tuple(flow.server_conn.address))
+            in caplog.text
+        )
+        assert flow.messages[-1].content == b""
+
+    def test_websocket_flow_is_blocked(self, caplog):
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = tflow.twebsocketflow()
+        mg.websocket_start(flow)
+        mg.websocket_message(flow)
+
+        assert "request blocked: [WebSocket]" in caplog.text
+        assert flow.websocket.messages[-1].dropped
+
+    @pytest.mark.parametrize("hook", ["request", "response"])
+    def test_unexpected_hook_error_rejects_the_flow(self, hook, caplog):
+        """
+        mitmproxy forwards a flow when an addon hook raises, an exception
+        escaping the evaluation must reject the flow instead.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        def broken(flow):
+            raise KeyError("urls")
+
+        mg.get_feed = broken
+        flow = tflow.tflow(resp=True)
+        getattr(mg, hook)(flow)
+
+        assert (
+            "unexpected error in the %s hook, rejecting: KeyError('urls')" % hook
+            in caplog.text
+        )
+        # the rejection is also recorded like every other rejection
+        assert (
+            "request blocked: [GET]/path - unexpected error, rejecting %s" % hook
+            in caplog.text
+        )
+        assert flow.response.status_code == 403
+
+    def test_unexpected_server_connect_error_refuses_the_connection(self, caplog):
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        mg.config = {}
+
+        data = mispguard_server_hooks_data("instance1-comp1.com", 443)
+        mg.server_connect(data)
+
+        assert "unexpected error in the server_connect hook" in caplog.text
+        assert data.server.error == "connection not allowed."
+
+    @pytest.mark.parametrize(
+        "mutate, error",
+        [
+            (lambda c: c["allowlist"].pop("urls"), "'urls' is a required property"),
+            (
+                lambda c: c["compartments_rules"].pop("can_reach"),
+                "'can_reach' is a required property",
+            ),
+            (
+                lambda c: c["instances"].__setitem__(
+                    "Instance-1", c["instances"].pop("instance_1_1")
+                ),
+                "'Instance-1' does not match any of the regexes",
+            ),
+            (
+                lambda c: c["allowlist"]["domains"].append("not a domain!"),
+                "is not a 'hostname'",
+            ),
+            (
+                lambda c: c["allowlist"]["urls"].append("not a uri"),
+                "is not a 'uri'",
+            ),
+            (
+                lambda c: c["instances"]["instance_1_1"]["taxonomies_rules"].pop(
+                    "blocked_tags"
+                ),
+                "'blocked_tags' is a required property",
+            ),
+            (
+                lambda c: next(iter(c["feeds"].values()))["taxonomies_rules"].pop(
+                    "allowed_tags"
+                ),
+                "'allowed_tags' is a required property",
+            ),
+        ],
+    )
+    def test_schema_rejects_incomplete_config(self, mutate, error, caplog, tmp_path):
+        """
+        The keys the TSF relies on are required, and identifiers that do not
+        match the identifier pattern are rejected instead of not validated.
+        """
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        caplog.set_level("INFO")
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        mutate(config)
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            with pytest.raises(SystemExit):
+                tctx.configure(mg, config=str(config_file))
+
+        assert error in caplog.text
+
+    @pytest.mark.parametrize("shutting_down", [False, True])
+    def test_unloading_the_addon_stops_mitmproxy(
+        self, shutting_down, caplog, monkeypatch
+    ):
+        """
+        mitmproxy unloads the addon when the script file is modified; if the
+        new version fails to load, mitmproxy would keep running without the
+        TSF. The addon stops mitmproxy unless it is already shutting down.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        with taddons.context(mg) as tctx:
+            stopped = []
+            monkeypatch.setattr(tctx.master, "shutdown", lambda: stopped.append(True))
+            if shutting_down:
+                tctx.master.should_exit.set()
+            mg.stop_proxy_if_unloaded()
+
+        assert stopped == ([] if shutting_down else [True])
+        assert (
+            "MispGuard unloaded while mitmproxy is running" in caplog.text
+        ) is not shutting_down
+
+    @pytest.mark.asyncio
+    async def test_response_to_a_rejected_request_is_not_evaluated(self, caplog):
+        """
+        The 403 set by the TOE when it rejects a request goes through the
+        response hook: it is not evaluated again and the rejection is
+        recorded once, with the declared source instance.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        req = tutils.treq(
+            port=443, host="unknown.example", path="/events/view/1", method=b"GET"
+        )
+        flow = tflow.tflow(req=req, resp=False)
+        flow.client_conn.peername = ("10.0.0.1", "22")
+        mispguard.request(flow)
+        mispguard.response(flow)
+
+        assert flow.response.status_code == 403
+        assert caplog.text.count("request blocked:") == 1
+        assert (
+            "request blocked: [GET]/events/view/1 - destination host unknown.example "
+            "does not exist in instances hosts mapping - source: 10.0.0.1 (instance_1_1)"
+            in caplog.text
+        )
+        assert "response allowed" not in caplog.text
+
+    def test_watchdog_logger_level(self):
+        """
+        logging.yaml sets the level of the watchdog logger, its records
+        below WARNING are not written.
+        """
+        import logging
+
+        assert logging.getLogger("watchdog").level == logging.WARNING
+
+    def test_flow_checks_do_not_keep_flows_in_memory(self):
+        """
+        The flow based checks must not be cached, a cache keyed by the flow
+        keeps the processed flows and their message bodies referenced.
+        """
+        for method in ("can_reach_compartment", "can_reach_dst_host_port"):
+            assert not hasattr(getattr(mispguard.MispGuard, method), "cache_info")
+
+    def feed_flow(
+        self,
+        path: str,
+        fixture_file: str = None,
+        status_code: int = 200,
+        host: str = "feed1.com",
+        port: int = 443,
+        method: bytes = b"GET",
+        client_ip: str = "10.0.0.1",
+    ):
         """
         Builds a feed fetch flow, optionally with the response body loaded from
         a fixture file.
@@ -661,7 +949,8 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert (
             "event 1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a005 removed from the `feed_2` "
-            "feed manifest" in caplog.text
+            "feed manifest - event has a non-allowed tag of required taxonomy tlp: "
+            "tlp:red" in caplog.text
         )
         assert flow.response.status_code == 200
         assert json.loads(flow.response.text) == {}
@@ -864,9 +1153,7 @@ class TestMispGuard:
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_feed_event_attribute_required_taxonomy_non_allowed_tag(
-        self, caplog
-    ):
+    async def test_feed_event_attribute_required_taxonomy_non_allowed_tag(self, caplog):
         """
         Test that a feed event is blocked if one of its attributes holds a
         non-allowed tag of a required taxonomy, even if the event itself holds
@@ -1033,7 +1320,8 @@ class TestMispGuard:
         assert "MispGuard initialized" in caplog.text
         assert (
             "request blocked: [GET]/doc/misp/feed-osint/"
-            "1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a008.json - %s" % expected_log
+            "1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a008.json - %s"
+            % expected_log
             in caplog.text
         )
         assert flow.response.status_code == 403
@@ -1162,7 +1450,9 @@ class TestMispGuard:
         caplog.set_level("INFO")
         mispguard = self.load_mispguard()
 
-        flow = self.feed_flow("/feeds/misp/hashes.csv", host="feed2.com", method=b"POST")
+        flow = self.feed_flow(
+            "/feeds/misp/hashes.csv", host="feed2.com", method=b"POST"
+        )
         mispguard.request(flow)
 
         assert "MispGuard initialized" in caplog.text
@@ -1236,22 +1526,24 @@ class TestMispGuard:
         assert flow.response.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_feed_non_200_response_passthrough(self, caplog):
+    @pytest.mark.parametrize("status_code", [301, 302, 304, 307, 308])
+    async def test_feed_non_200_response_passthrough(self, status_code: int, caplog):
         """
-        Test that a feed response without event data is passed through.
+        Test that a feed response without event data (not modified or
+        redirection) is passed through.
         """
         caplog.set_level("INFO")
         mispguard = self.load_mispguard()
 
         flow = self.feed_flow(
-            "/doc/misp/feed-osint/manifest.json", status_code=304
+            "/doc/misp/feed-osint/manifest.json", status_code=status_code
         )
         mispguard.request(flow)
         mispguard.response(flow)
 
         assert "MispGuard initialized" in caplog.text
         assert "request blocked" not in caplog.text
-        assert flow.response.status_code == 304
+        assert flow.response.status_code == status_code
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("status_code", [201, 203, 206])
@@ -1329,6 +1621,24 @@ class TestMispGuard:
         mispguard.server_connect(data)
         assert data.server.error == "connection not allowed."
 
+    @staticmethod
+    def assert_scenario_records(scenario: dict, caplog):
+        """
+        A status code 403 is also set when the request is rejected, the
+        allowed scenarios assert the allowed records of both stages.
+        """
+        flow = "[%s]%s - source: %s (" % (
+            scenario["method"],
+            scenario["url"],
+            scenario["client"]["ip"],
+        )
+        if scenario["expected_status_code"] == 200:
+            assert "request allowed: " + flow in caplog.text
+            assert "response allowed: " + flow in caplog.text
+            assert "request blocked" not in caplog.text
+        else:
+            assert "response allowed" not in caplog.text
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("scenario", load_pull_scenarios(), ids=lambda s: s["name"])
     async def test_rules_pull(self, scenario: dict, caplog):
@@ -1362,16 +1672,17 @@ class TestMispGuard:
         mispguard.request(flow)
         mispguard.response(flow)
 
-        assert (
-            flow.response.status_code == scenario["expected_status_code"]
-        ), f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        assert flow.response.status_code == scenario["expected_status_code"], (
+            f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        )
         assert "MispGuard initialized" in caplog.text
+        self.assert_scenario_records(scenario, caplog)
         for expected_log in scenario["expected_logs"]:
             # debug logs
             # print(caplog.text)
-            assert (
-                expected_log in caplog.text
-            ), f"expected log {expected_log} not found for scenario {scenario['name']}"
+            assert expected_log in caplog.text, (
+                f"expected log {expected_log} not found for scenario {scenario['name']}"
+            )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("scenario", load_push_scenarios(), ids=lambda s: s["name"])
@@ -1407,15 +1718,16 @@ class TestMispGuard:
         mispguard.request(flow)
         mispguard.response(flow)
 
-        assert (
-            flow.response.status_code == scenario["expected_status_code"]
-        ), f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        assert flow.response.status_code == scenario["expected_status_code"], (
+            f"Expected status code {scenario['expected_status_code']} but got {flow.response.status_code} for scenario {scenario['name']}"
+        )
         assert "MispGuard initialized" in caplog.text
+        self.assert_scenario_records(scenario, caplog)
         for expected_log in scenario["expected_logs"]:
             # print(caplog.text)
-            assert (
-                expected_log in caplog.text
-            ), f"expected log {expected_log} not found for scenario {scenario['name']}"
+            assert expected_log in caplog.text, (
+                f"expected log {expected_log} not found for scenario {scenario['name']}"
+            )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1463,6 +1775,54 @@ class TestMispGuard:
             in caplog.text
         )
         assert flow.response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_pull_XUserOrgUUID_all_orgs_server_skips_check(self, caplog):
+        """
+        Test that the X-UserOrgUUID check is skipped when a server of the
+        sharing group has the `all_orgs` flag, every organisation of that
+        server is then part of the sharing group.
+        """
+        caplog.set_level("INFO")
+        mispguard = self.load_mispguard()
+
+        with open(
+            "test/fixtures/test_event_xuserorguuid-blocked_sharing_group.json", "r"
+        ) as f:
+            fixture = json.load(f)
+
+        event = fixture.get("Event", fixture)
+        event["SharingGroup"]["SharingGroupServer"] = [
+            {"all_orgs": True, "server_id": "0", "sharing_group_id": "1"}
+        ]
+
+        path = "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56/deleted[]:0/deleted[]:1/excludeGalaxy:1/includeEventCorrelations:0/includeFeedCorrelations:0/includeWarninglistHits:0/excludeLocalTags:1"
+        req = tutils.treq(
+            port=443,
+            host="instance1-comp1.com",
+            path=path,
+            method=b"GET",
+            headers=Headers(content_type="application/json"),
+        )
+        resp = tutils.tresp(
+            status_code=200,
+            headers=Headers(content_type="application/json"),
+            content=json.dumps(fixture).encode(),
+        )
+        # not a member organisation of the sharing group
+        resp.headers["X-UserOrgUUID"] = "8b9661a3-8544-4f8d-94be-cd7ebe87e922"
+
+        flow = tflow.tflow(req=req, resp=resp)
+        flow.client_conn.peername = ("20.0.0.2", "22")
+        mispguard.request(flow)
+        mispguard.response(flow)
+
+        assert (
+            "sharing group server with `all_orgs` flag found, skip X-UserOrgUUID check"
+            in caplog.text
+        )
+        assert "(X-UserOrgUUID) not in sharing group" not in caplog.text
+        assert flow.response.status_code == 200
 
     @pytest.mark.asyncio
     async def test_pull_XUserOrgUUID_does_not_persist_across_flows(self, caplog):
@@ -1513,20 +1873,21 @@ class TestMispGuard:
         for instance_rules in mispguard.config["instances"].values():
             assert "X-UserOrgUUID" not in instance_rules
 
-    def test_no_config_file(self, caplog) -> mispguard.MispGuard:
+    @pytest.mark.parametrize("config", ["./test/not-found.json", ""])
+    def test_no_config_file(self, config, caplog) -> mispguard.MispGuard:
         mg = mispguard.MispGuard()
         self.addons.append(mg)
         caplog.set_level("INFO")
 
         with taddons.context(mg) as tctx:
-            try:
-                tctx.configure(mg, config="./test/not-found.json")
-                self.tctx = tctx
-            except SystemExit:
-                assert (
-                    "failed to load config file, use: `--set config=config.json`"
-                    in caplog.text
-                )
+            with pytest.raises(SystemExit) as exit_info:
+                tctx.configure(mg, config=config)
+
+        assert exit_info.value.code == 1
+        assert (
+            "failed to load config file, use: `--set config=config.json`" in caplog.text
+        )
+        assert mg.config == {}
 
     def test_invalid_config_file(self, caplog) -> mispguard.MispGuard:
         mg = mispguard.MispGuard()
@@ -1534,11 +1895,38 @@ class TestMispGuard:
         caplog.set_level("INFO")
 
         with taddons.context(mg) as tctx:
-            try:
+            with pytest.raises(SystemExit) as exit_info:
                 tctx.configure(mg, config="./test/fixtures/test_invalid_config.json")
-                self.tctx = tctx
-            except SystemExit:
-                assert "failed to load config file: " in caplog.text
+
+        assert exit_info.value.code == 1
+        assert "failed to load config file: " in caplog.text
+        assert mg.config == {}
+
+    def test_schema_validation_error_does_not_log_schema(self, caplog, tmp_path):
+        """
+        Test that a configuration rejected by the schema logs the validation
+        error and its location, not the whole schema.
+        """
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        caplog.set_level("INFO")
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config["instances"]["instance_1_1"]["port"] = "not a port"
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            with pytest.raises(SystemExit):
+                tctx.configure(mg, config=str(config_file))
+
+        assert (
+            "failed to load config file: invalid configuration: 'not a port' is not "
+            "of type 'integer' (at: instances/instance_1_1/port)" in caplog.text
+        )
+        assert "$schema" not in caplog.text
+        assert "description" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_allowed_flow_is_logged_with_source(self, caplog):
@@ -1594,9 +1982,12 @@ class TestMispGuard:
         caplog.set_level("INFO")
         mg = mispguard.MispGuard()
 
-        mg.done()
+        with taddons.context(mg) as tctx:
+            tctx.master.should_exit.set()
+            mg.done()
 
         assert "MispGuard shutting down" in caplog.text
+        assert "MispGuard unloaded while mitmproxy is running" not in caplog.text
 
     def test_config_reload(self, caplog, tmp_path):
         """
@@ -1633,3 +2024,1611 @@ class TestMispGuard:
             )
             assert mg.config["feeds"]["feed_1"]["allow_caching"] is True
             assert "instance_1_1" in mg.config["instances_host_mapping"].values()
+
+            # unreadable file (e.g. replaced during a save), the watcher must
+            # not raise, watchdog would stop dispatching the later changes
+            config_file.unlink()
+            mg.config_watcher.reload_if_changed(str(config_file))
+            assert (
+                "failed to read config file %s, keeping the previous configuration"
+                % config_file
+                in caplog.text
+            )
+            assert mg.config["feeds"]["feed_1"]["allow_caching"] is True
+
+    # Tests of the coverage gaps of the EAL 4 test analysis (docs/eal4/ATE.md
+    # Section 5.9, G-01 to G-26), each test names the gaps it covers.
+
+    EVENT_VIEW_PATH = (
+        "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56/deleted[]:0/deleted[]:1"
+        "/excludeGalaxy:1/includeEventCorrelations:0/includeFeedCorrelations:0"
+        "/includeWarninglistHits:0/excludeLocalTags:1"
+    )
+    SHADOW_ATTRIBUTES_PATH = (
+        "/shadow_attributes/index/all:1/timestamp:0/limit:1000/page:1"
+        "/deleted[]:0/deleted[]:1.json"
+    )
+
+    @staticmethod
+    def fixture(name: str):
+        with open("./test/fixtures/" + name, "r") as f:
+            return json.load(f)
+
+    @staticmethod
+    def http_flow(
+        host: str,
+        path: str,
+        method: str = "GET",
+        src: str = "20.0.0.2",
+        port: int = 443,
+        request=None,
+        response=None,
+        status_code: int = 200,
+        response_headers: dict = None,
+    ):
+        """
+        Builds an HTTP flow, `request` and `response` are the message bodies:
+        bytes are sent as they are, other values are serialised as JSON.
+        """
+
+        def body(content):
+            return (
+                content if isinstance(content, bytes) else json.dumps(content).encode()
+            )
+
+        req = {"host": host, "port": port, "path": path, "method": method.encode()}
+        req["headers"] = Headers(content_type="application/json")
+        if request is not None:
+            req["content"] = body(request)
+        resp = {"status_code": status_code}
+        resp["headers"] = Headers(content_type="application/json")
+        if response is not None:
+            resp["content"] = body(response)
+
+        flow = tflow.tflow(req=tutils.treq(**req), resp=tutils.tresp(**resp))
+        for name, value in (response_headers or {}).items():
+            flow.response.headers[name] = value
+        flow.client_conn.peername = (src, 22)
+        return flow
+
+    def load_mispguard_with(self, tmp_path, mutate) -> mispguard.MispGuard:
+        """
+        Loads the addon with the test configuration modified by `mutate`.
+        """
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        mutate(config)
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        with taddons.context(mg) as tctx:
+            tctx.configure(mg, config=str(config_file))
+            self.tctx = tctx
+        return mg
+
+    @staticmethod
+    def evaluate(mg: mispguard.MispGuard, flow) -> None:
+        mg.request(flow)
+        mg.response(flow)
+
+    @staticmethod
+    def assert_blocked(flow, caplog, reason: str, source: str = None) -> None:
+        record = "request blocked: [%s]%s - %s" % (
+            flow.request.method,
+            flow.request.path,
+            reason,
+        )
+        if source is not None:
+            record += " - source: %s" % source
+        assert record in caplog.text
+        assert flow.response.status_code == 403
+        assert flow.response.content == b"Forbidden"
+        assert flow.response.headers["Content-Type"] == "text/plain"
+
+    @staticmethod
+    def assert_allowed(flow, caplog, source: str) -> None:
+        for stage in ("request", "response"):
+            assert (
+                "%s allowed: [%s]%s - source: %s"
+                % (stage, flow.request.method, flow.request.path, source)
+                in caplog.text
+            )
+        assert "request blocked" not in caplog.text
+        assert flow.response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_instances_are_recognised_by_host_name_and_ip_address(self, caplog):
+        """G-01: source given by its host name, destination by its IP address."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "10.0.0.1",
+            self.EVENT_VIEW_PATH,
+            src="instance1-comp2.com",
+            response=self.fixture("test_event_non-blocked.json"),
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "instance1-comp2.com (instance_2_1)")
+        assert flow.src_instance_id == "instance_2_1"
+        assert flow.dst_instance_id == "instance_1_1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "method, path",
+        [
+            ("GET", "/events/add/metadata:1"),
+            ("PUT", "/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56"),
+            ("POST", "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56"),
+            ("GET", "/servers/postTest"),
+            ("POST", "/galaxy_clusters/view/8faab056-4212-4e80-8b54-b7eadec6b739"),
+        ],
+    )
+    async def test_method_mismatch_on_a_mediated_path_is_blocked(
+        self, method, path, caplog
+    ):
+        """G-02: a mediated path requested with another method is rejected."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            path,
+            method=method,
+            request=self.fixture("test_event_non-blocked.json"),
+        )
+        self.evaluate(mg, flow)
+
+        assert "rejecting non allowed request to %s" % path in caplog.text
+        self.assert_blocked(
+            flow, caplog, "endpoint not allowed", "20.0.0.2 (instance_2_2)"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "method, path, body",
+        [
+            ("GET", "/servers/getVersion", None),
+            ("POST", "/servers/postTest", {"testString": "misp-guard"}),
+            ("GET", "/users/view/me.json", None),
+            ("GET", "/servers/getAvailableSyncFilteringRules", None),
+            ("POST", "/events/filterEventIdsForPush", []),
+            ("POST", "/events/index", {"minimal": 1, "published": 1}),
+            ("POST", "/galaxy_clusters/restSearch", {"minimal": 1, "published": 1}),
+            ("HEAD", "/events/view/385283a1-b5e0-4e10-a532-dce11c365a56", None),
+        ],
+    )
+    async def test_mediated_endpoint_is_forwarded(self, method, path, body, caplog):
+        """G-03, G-04: the mediated endpoints are forwarded."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com", path, method=method, request=body, response={}
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("path", ["/events/index", "/galaxy_clusters/restSearch"])
+    @pytest.mark.parametrize(
+        "body, reason",
+        [
+            (
+                {"minimal": 1},
+                "{'minimal': 1, 'published': 1} is required for %s requests",
+            ),
+            (
+                {"minimal": 1, "published": 0},
+                "{'minimal': 1, 'published': 1} is required for %s requests",
+            ),
+            (
+                {"published": 1},
+                "{'minimal': 1, 'published': 1} is required for %s requests",
+            ),
+            (b"not json", "unexpected error, rejecting request"),
+        ],
+    )
+    async def test_index_requests_require_minimal_and_published(
+        self, path, body, reason, caplog
+    ):
+        """G-04: index requests without `minimal: 1, published: 1` are rejected."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow("instance1-comp1.com", path, method="POST", request=body)
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, reason.replace("%s", path))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "path, request_body",
+        [
+            (
+                "/sightings/filterSightingUuidsForPush/385283a1-b5e0-4e10-a532-dce11c365a56",
+                [],
+            ),
+            ("/sightings/restSearch/event", {"uuid": "x"}),
+            ("/sightings/bulkSaveSightings/385283a1-b5e0-4e10-a532-dce11c365a56", []),
+        ],
+    )
+    async def test_sightings_are_allowed_if_enabled(self, path, request_body, caplog):
+        """G-05: sighting endpoints towards an instance with `allow_sightings`."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp4.com",
+            path,
+            method="POST",
+            src="10.0.0.1",
+            request=request_body,
+            response=[],
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "10.0.0.1 (instance_1_1)")
+
+    @pytest.mark.asyncio
+    async def test_untagged_event_is_blocked_if_taxonomies_are_required(self, caplog):
+        """G-06: an event without `Tag` property under required taxonomies."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture("test_event_non-blocked.json")
+        assert "Tag" not in event["Event"]
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            "/events/add/metadata:1",
+            method="POST",
+            src="40.0.0.1",
+            request=event,
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(
+            flow,
+            caplog,
+            "event is missing required taxonomies",
+            "40.0.0.1 (instance_1_4)",
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "tags, reason",
+        [
+            (None, "attribute is missing required taxonomies"),
+            ([{"name": "pap:white"}], "attribute is missing required taxonomy: tlp"),
+            ([{"name": "tlp:amber"}], "attribute is missing required taxonomy: tlp"),
+            (
+                [{"name": "tlp:green"}, {"name": "tlp:amber"}],
+                "attribute has a non-allowed tag of required taxonomy tlp: tlp:amber",
+            ),
+            ([{"name": "tlp:green"}], None),
+        ],
+    )
+    async def test_shadow_attributes_required_taxonomies(self, tags, reason, caplog):
+        """G-07: required taxonomies of the shadow attributes."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        shadow_attributes = self.fixture("test_shadow_attributes_blocked_tag.json")
+        shadow_attribute = shadow_attributes[0]["ShadowAttribute"]
+        shadow_attribute.pop("Tag")
+        if tags is not None:
+            shadow_attribute["Tag"] = tags
+        flow = self.http_flow(
+            "instance1-comp4.com",
+            self.SHADOW_ATTRIBUTES_PATH,
+            src="10.0.0.1",
+            response=shadow_attributes,
+        )
+        self.evaluate(mg, flow)
+
+        if reason is None:
+            self.assert_allowed(flow, caplog, "10.0.0.1 (instance_1_1)")
+        else:
+            self.assert_blocked(flow, caplog, reason, "10.0.0.1 (instance_1_1)")
+
+    @pytest.mark.asyncio
+    async def test_event_with_a_non_allowed_tag_of_a_required_taxonomy(self, caplog):
+        """G-07: reason of a non-allowed tag on an instance flow."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture("test_event_non-blocked.json")
+        event["Event"]["Tag"] = [{"name": "tlp:green"}, {"name": "TLP:Amber"}]
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            "/events/add/metadata:1",
+            method="POST",
+            src="40.0.0.1",
+            request=event,
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(
+            flow,
+            caplog,
+            "event has a non-allowed tag of required taxonomy tlp: TLP:Amber",
+        )
+
+    @staticmethod
+    def relationship(related_object_type: str, related_object: dict) -> dict:
+        with open(
+            "./test/fixtures/test_push_analyst_relationship_non-blocked.json"
+        ) as f:
+            relationship = json.load(f)
+        relationship["Relationship"]["related_object_type"] = related_object_type
+        relationship["Relationship"]["related_object"] = related_object
+        return relationship
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("distribution", ["0", "1"])
+    @pytest.mark.parametrize(
+        "related_object_type, related_object, reason",
+        [
+            (
+                "GalaxyCluster",
+                lambda d: {"GalaxyCluster": {"distribution": d}},
+                "galaxy cluster has blocked distribution level: 0",
+            ),
+            (
+                "Note",
+                lambda d: {"note": "a note", "distribution": d},
+                "analyst data has blocked distribution level: 0",
+            ),
+            (
+                "Opinion",
+                lambda d: {"opinion": "50", "distribution": d},
+                "analyst data has blocked distribution level: 0",
+            ),
+            (
+                "Relationship",
+                lambda d: {
+                    "distribution": "1",
+                    "related_object_type": "GalaxyCluster",
+                    "related_object": {"GalaxyCluster": {"distribution": d}},
+                },
+                "galaxy cluster has blocked distribution level: 0",
+            ),
+        ],
+    )
+    async def test_analyst_relationship_related_object_rules(
+        self, related_object_type, related_object, reason, distribution, caplog
+    ):
+        """G-08: relationship to a galaxy cluster, note, opinion, relationship."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            "/analyst_data/pushAnalystData",
+            method="POST",
+            request=self.relationship(
+                related_object_type, related_object(distribution)
+            ),
+            response={},
+        )
+        self.evaluate(mg, flow)
+
+        if distribution == "0":
+            self.assert_blocked(flow, caplog, reason, "20.0.0.2 (instance_2_2)")
+        else:
+            self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    async def test_pull_XUserOrgUUID_member_organisation_is_allowed(self, caplog):
+        """G-09: header naming a member organisation of the sharing group."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            self.EVENT_VIEW_PATH,
+            response=self.fixture("test_event_xuserorguuid-blocked_sharing_group.json"),
+            response_headers={"X-UserOrgUUID": "87c33ffe-f83c-4eb1-be09-51f767f6fd5a"},
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "user_org_uuid, allowed",
+        [
+            ("87c33ffe-f83c-4eb1-be09-51f767f6fd5a", True),
+            ("8b9661a3-8544-4f8d-94be-cd7ebe87e922", False),
+        ],
+    )
+    async def test_pull_XUserOrgUUID_object_attribute_sharing_group(
+        self, user_org_uuid, allowed, caplog
+    ):
+        """G-09: the header checked against an object attribute's own sharing group."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture(
+            "test_event_xuserorguuid-object-attribute_blocked_sharing_group.json"
+        )
+        obj = event["Event"]["Object"][0]
+        obj["Attribute"][0]["SharingGroup"] = obj.pop("SharingGroup")
+        # only the sharing group is evaluated, not the blocked tag of the fixture
+        obj["Attribute"][0]["Tag"] = []
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            self.EVENT_VIEW_PATH,
+            response=event,
+            response_headers={"X-UserOrgUUID": user_org_uuid},
+        )
+        self.evaluate(mg, flow)
+
+        if allowed:
+            self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+        else:
+            self.assert_blocked(
+                flow,
+                caplog,
+                "user with organisation uuid: %s (X-UserOrgUUID) not in sharing group"
+                % user_org_uuid,
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "host, path, src, body, reason",
+        [
+            (
+                "instance1-comp1.com",
+                "/events/add/metadata:1",
+                "20.0.0.2",
+                {"event": {}},
+                "no `Event` property in request body",
+            ),
+            (
+                "instance1-comp1.com",
+                "/events/add/metadata:1",
+                "20.0.0.2",
+                b"not json",
+                "invalid JSON body",
+            ),
+            (
+                "instance1-comp1.com",
+                "/events/edit/385283a1-b5e0-4e10-a532-dce11c365a56",
+                "20.0.0.2",
+                b"",
+                "invalid JSON body",
+            ),
+            (
+                "instance1-comp1.com",
+                "/galaxies/pushCluster",
+                "20.0.0.2",
+                b"not json",
+                "Expecting value: line 1 column 1 (char 0)",
+            ),
+            (
+                "instance1-comp4.com",
+                "/sightings/bulkSaveSightings/385283a1-b5e0-4e10-a532-dce11c365a56",
+                "10.0.0.1",
+                b"not json",
+                "Expecting value: line 1 column 1 (char 0)",
+            ),
+            (
+                "instance1-comp1.com",
+                "/analyst_data/pushAnalystData",
+                "20.0.0.2",
+                b"not json",
+                "Expecting value: line 1 column 1 (char 0)",
+            ),
+        ],
+    )
+    async def test_unparsable_request_body_is_blocked(
+        self, host, path, src, body, reason, caplog
+    ):
+        """G-10: request bodies that cannot be parsed."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(host, path, method="POST", src=src, request=body)
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, reason)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "path, body, reason",
+        [
+            ("EVENT", b"not json", "invalid JSON body"),
+            ("EVENT", {"event": {}}, "no `Event` property in request body"),
+            ("SHADOW", b"not json", "invalid JSON body"),
+            (
+                "/galaxy_clusters/view/8faab056-4212-4e80-8b54-b7eadec6b739",
+                b"not json",
+                "invalid JSON body",
+            ),
+            (
+                "/analyst_data/index/Note/uuid[]:9c0e3e20-b1ea-4473-81d2-845c4399c36d.json",
+                b"not json",
+                "Expecting value: line 1 column 1 (char 0)",
+            ),
+        ],
+    )
+    async def test_unparsable_response_body_is_blocked(
+        self, path, body, reason, caplog
+    ):
+        """G-10: response bodies that cannot be parsed."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        path = {
+            "EVENT": self.EVENT_VIEW_PATH,
+            "SHADOW": self.SHADOW_ATTRIBUTES_PATH,
+        }.get(path, path)
+
+        flow = self.http_flow("instance1-comp1.com", path, response=body)
+        self.evaluate(mg, flow)
+
+        assert "request allowed: [GET]%s" % path in caplog.text
+        self.assert_blocked(flow, caplog, reason, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    async def test_empty_message_bodies_are_blocked(self, caplog):
+        """G-10: `empty message body` and `empty request body`."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com", "/events/add/metadata:1", method="POST"
+        )
+        flow.request.content = None
+        self.evaluate(mg, flow)
+        self.assert_blocked(flow, caplog, "empty message body")
+
+        flow = self.http_flow("instance1-comp1.com", self.EVENT_VIEW_PATH, response={})
+        flow.response.content = None
+        self.evaluate(mg, flow)
+        self.assert_blocked(flow, caplog, "empty message body")
+
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            self.EVENT_VIEW_PATH,
+            response=self.fixture("test_event_non-blocked.json"),
+        )
+        mg.request(flow)
+        flow.request.content = None
+        mg.response(flow)
+        self.assert_blocked(flow, caplog, "empty request body")
+
+    @pytest.mark.asyncio
+    async def test_invalid_feed_manifest_body_is_blocked(self, caplog):
+        """G-10: a feed manifest that is not a JSON object."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.feed_flow("/doc/misp/feed-osint/manifest.json")
+        flow.response.content = b"[]"
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, "invalid feed manifest body")
+
+    @staticmethod
+    def malformed_event(part: str) -> dict:
+        with open("./test/fixtures/test_event_non-blocked.json") as f:
+            event = json.load(f)
+        attribute = dict(event["Event"]["Attribute"][0])
+        if part == "attribute without type":
+            del event["Event"]["Attribute"][0]["type"]
+        if part == "attribute without category":
+            del event["Event"]["Attribute"][0]["category"]
+        if part == "object without name":
+            event["Event"]["Object"] = [{"distribution": "5", "Attribute": [attribute]}]
+        if part == "object without attributes":
+            event["Event"]["Object"] = [{"distribution": "5", "name": "file"}]
+        if part == "relationship without related_object_type":
+            event["Event"]["Relationship"] = [{"distribution": "1"}]
+        return event
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "part",
+        [
+            "attribute without type",
+            "attribute without category",
+            "object without name",
+            "object without attributes",
+            "relationship without related_object_type",
+        ],
+    )
+    @pytest.mark.parametrize("stage", ["request", "response"])
+    async def test_malformed_message_is_rejected(self, part, stage, caplog):
+        """
+        G-11: a malformed message raises an unexpected error in the evaluation,
+        the inner catch of the hook rejects it with its reason.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.malformed_event(part)
+        if stage == "request":
+            flow = self.http_flow(
+                "instance1-comp1.com",
+                "/events/add/metadata:1",
+                method="POST",
+                request=event,
+            )
+        else:
+            flow = self.http_flow(
+                "instance1-comp1.com", self.EVENT_VIEW_PATH, response=event
+            )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(
+            flow,
+            caplog,
+            "unexpected error, rejecting %s" % stage,
+            "20.0.0.2 (instance_2_2)",
+        )
+        # handled by the inner catch, not by the hook level `fail_closed`
+        assert "unexpected error in the" not in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body",
+        [[{"GalaxyCluster": {}}], [{}], {"GalaxyCluster": {"distribution": "1"}}],
+    )
+    async def test_malformed_galaxy_cluster_push_is_rejected(self, body, caplog):
+        """G-11: galaxy cluster without distribution, or not a list."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com", "/galaxies/pushCluster", method="POST", request=body
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, "unexpected error, rejecting request")
+
+    @pytest.mark.asyncio
+    async def test_allowlisted_flow_from_undeclared_source_response(self, caplog):
+        """G-12: response hook of an allowlisted flow from an undeclared source."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "snort-org-site.s3.amazonaws.com", "/rules.tar.gz", src="99.9.9.9"
+        )
+        mg.response(flow)
+
+        self.assert_blocked(
+            flow,
+            caplog,
+            "source host 99.9.9.9 does not exist in instances hosts mapping",
+            "99.9.9.9",
+        )
+        assert "response allowed" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_allowlisted_domain_on_another_port_and_path(self, caplog):
+        """G-12: the domain allowlist applies to every port and path."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "snort-org-site.s3.amazonaws.com",
+            "/other/path?x=1",
+            port=8080,
+            response=b"binary",
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+        assert flow.response.content == b"binary"
+
+    @staticmethod
+    def add_feeds(config: dict) -> None:
+        feed_1 = config["feeds"]["feed_1"]
+        config["feeds"]["feed_3"] = dict(feed_1, url="http://feed3.com:8080/misp")
+        # the same host and base path as feed_1, one level deeper and with
+        # other rules
+        config["feeds"]["feed_4"] = dict(
+            config["feeds"]["feed_2"],
+            url="https://feed1.com/doc/misp/feed-osint/sub",
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "host, port, path, feed_id",
+        [
+            ("feed3.com", 8080, "/misp/manifest.json", "feed_3"),
+            ("feed1.com", 443, "/doc/misp/feed-osint/manifest.json", "feed_1"),
+            ("feed1.com", 443, "/doc/misp/feed-osint/sub/manifest.json", "feed_4"),
+        ],
+    )
+    async def test_feed_url_port_scheme_and_overlapping_paths(
+        self, host, port, path, feed_id, caplog, tmp_path
+    ):
+        """
+        G-13: feed url with an explicit port and the `http` scheme, and
+        overlapping feed paths on one host (most specific first).
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard_with(tmp_path, self.add_feeds)
+
+        flow = self.feed_flow(path, host=host, port=port)
+        flow.response.content = b"{}"
+        self.evaluate(mg, flow)
+
+        assert flow.feed_id == feed_id
+        self.assert_allowed(flow, caplog, "10.0.0.1 (instance_1_1)")
+
+    @pytest.mark.asyncio
+    async def test_feed_port_is_part_of_the_feed_url(self, caplog, tmp_path):
+        """G-13: the default port of the scheme does not match `feed3.com:8080`."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard_with(tmp_path, self.add_feeds)
+
+        flow = self.feed_flow("/misp/manifest.json", host="feed3.com", port=80)
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(
+            flow,
+            caplog,
+            "destination host feed3.com does not exist in instances hosts mapping",
+        )
+
+    @pytest.mark.asyncio
+    async def test_non_allowed_feed_response_is_blocked(self, caplog):
+        """G-14: response hook for a non mediated feed endpoint."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.feed_flow("/doc/misp/feed-osint/other.txt")
+        mg.response(flow)
+
+        assert (
+            "rejecting non allowed feed response from /doc/misp/feed-osint/other.txt"
+            in caplog.text
+        )
+        self.assert_blocked(flow, caplog, "endpoint not allowed")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status_code", [404, 500])
+    async def test_feed_error_response_is_forwarded_unaltered(
+        self, status_code, caplog
+    ):
+        """G-15: feed error responses are forwarded unaltered."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.feed_flow(
+            "/doc/misp/feed-osint/manifest.json", status_code=status_code
+        )
+        flow.response.content = b"error page"
+        self.evaluate(mg, flow)
+
+        assert flow.response.status_code == status_code
+        assert flow.response.content == b"error page"
+        assert "request blocked" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "host, port, error",
+        [
+            ("instance1-comp1.com", 443, None),
+            ("10.0.0.1", 443, None),
+            (
+                "instance1-comp1.com",
+                8443,
+                "destination port 8443 for host instance1-comp1.com is not allowed",
+            ),
+            ("10.0.0.1", 80, "destination port 80 for host 10.0.0.1 is not allowed"),
+            ("snort-org-site.s3.amazonaws.com", 443, None),
+            ("snort-org-site.s3.amazonaws.com", 8080, None),
+            ("feed1.com", 443, None),
+            ("feed1.com", 80, ""),
+            ("unknown.example", 443, ""),
+        ],
+    )
+    def test_server_connect_decisions(self, host, port, error, caplog):
+        """G-16: the decisions of `server_connect`."""
+        caplog.set_level("DEBUG")
+        mg = self.load_mispguard()
+
+        data = mispguard_server_hooks_data(host, port)
+        mg.server_connect(data)
+
+        if error is None:
+            assert data.server.error is None
+        else:
+            assert data.server.error == "connection not allowed."
+            assert error in caplog.text
+        assert "unexpected error" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "option, value",
+        [
+            ("rawtcp", True),
+            ("websocket", True),
+            ("tcp_hosts", [".*"]),
+            ("udp_hosts", [".*"]),
+            ("ignore_hosts", [".*"]),
+            ("allow_hosts", ["instance1-comp1.com"]),
+        ],
+    )
+    def test_proxy_option_is_reverted_after_start_up(self, option, value, caplog):
+        """G-17: every enforced option is reverted when changed at run time."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        caplog.clear()
+
+        self.tctx.options.update(**{option: value})
+
+        expected = mg.ENFORCED_PROXY_OPTIONS[option]
+        current = getattr(self.tctx.options, option)
+        assert (list(current) if isinstance(expected, list) else current) == expected
+        assert (
+            "mitmproxy option %s set to %r, non HTTP traffic is not allowed"
+            % (option, expected)
+            in caplog.text
+        )
+
+    @pytest.mark.parametrize(
+        "mutate, error",
+        [
+            (
+                lambda c: c["feeds"].__setitem__("Feed-1", c["feeds"].pop("feed_1")),
+                "'Feed-1' does not match any of the regexes",
+            ),
+            (
+                lambda c: c["compartments_rules"]["can_reach"].__setitem__(
+                    "Compartment-1", []
+                ),
+                "'Compartment-1' does not match any of the regexes",
+            ),
+            (
+                lambda c: c["compartments_rules"]["can_reach"]["compartment_1"].append(
+                    "Compartment-2"
+                ),
+                "'Compartment-2' does not match",
+            ),
+            (
+                lambda c: c["feeds"]["feed_1"].__setitem__("url", "not a uri"),
+                "'not a uri' is not a 'uri'",
+            ),
+            (
+                lambda c: c["feeds"]["feed_1"].__setitem__("type", "csv"),
+                "'csv' is not one of ['misp']",
+            ),
+            (
+                lambda c: c["allowlist"].pop("domains"),
+                "'domains' is a required property",
+            ),
+            (
+                lambda c: c["instances"]["instance_1_1"].pop("blocked_attribute_types"),
+                "'blocked_attribute_types' is a required property",
+            ),
+            (
+                lambda c: c["feeds"]["feed_1"].pop("blocked_object_types"),
+                "'blocked_object_types' is a required property",
+            ),
+            (
+                lambda c: c["instances"]["instance_1_1"]["taxonomies_rules"].pop(
+                    "required_taxonomies"
+                ),
+                "'required_taxonomies' is a required property",
+            ),
+        ],
+    )
+    def test_schema_constraints(self, mutate, error, caplog, tmp_path):
+        """G-18: schema constraints not exercised by the other schema tests."""
+        caplog.set_level("INFO")
+
+        with pytest.raises(SystemExit) as exit_info:
+            self.load_mispguard_with(tmp_path, mutate)
+
+        assert exit_info.value.code == 1
+        assert "failed to load config file: invalid configuration: " in caplog.text
+        assert error in caplog.text
+
+    def test_non_json_config_file_at_start_up(self, caplog, tmp_path):
+        """G-18: a configuration file that is not JSON stops the start-up."""
+        caplog.set_level("INFO")
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        config_file = tmp_path / "config.json"
+        config_file.write_text("{")
+
+        with taddons.context(mg) as tctx:
+            with pytest.raises(SystemExit) as exit_info:
+                tctx.configure(mg, config=str(config_file))
+
+        assert exit_info.value.code == 1
+        assert "failed to load config file: Expecting property name" in caplog.text
+        assert "MispGuard initialized" not in caplog.text
+
+    @staticmethod
+    def run_event_loop(tctx, until, timeout: float = 5.0) -> bool:
+        """
+        Runs the event loop of the test master, which is not running in the
+        synchronous tests, until `until()` is true.
+        """
+        loop = tctx.master.event_loop
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            loop.run_until_complete(asyncio.sleep(0.05))
+            if until():
+                return True
+        return False
+
+    def test_config_reload_is_applied_in_the_event_loop(self, caplog, tmp_path):
+        """
+        G-19, OI-1: a change detected by the watchdog thread is applied by the
+        event loop that evaluates the flows, never by the watchdog thread.
+        """
+        caplog.set_level("INFO")
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        config_file = tmp_path / "config.json"
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            tctx.configure(mg, config=str(config_file))
+            config_before = mg.config
+
+            config["feeds"]["feed_1"]["allow_caching"] = True
+            config_file.write_text(json.dumps(config))
+            # the watchdog events are dispatched by the observer thread
+            event = FileModifiedEvent(str(config_file))
+            watcher = threading.Thread(target=mg.config_watcher.dispatch, args=(event,))
+            watcher.start()
+            watcher.join()
+            assert mg.config is config_before
+
+            assert self.run_event_loop(tctx, lambda: mg.config is not config_before)
+            assert mg.config["feeds"]["feed_1"]["allow_caching"] is True
+            assert "%s modified, reloading addon..." % config_file in caplog.text
+            tctx.master.event_loop.close()
+
+    def test_config_reload_on_real_file_system_events(self, caplog, tmp_path):
+        """
+        G-19: modification and replacement of the configuration file (editors
+        save by renaming a temporary copy over it) detected by the observer.
+        """
+        caplog.set_level("INFO")
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        config_file = tmp_path / "config.json"
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            tctx.configure(mg, config=str(config_file))
+
+            config["allowlist"]["domains"].append("modified.example")
+            config_file.write_text(json.dumps(config))
+            assert self.run_event_loop(
+                tctx, lambda: "modified.example" in mg.config["allowlist"]["domains"]
+            )
+
+            config["allowlist"]["domains"].append("moved.example")
+            temporary = tmp_path / "config.json.tmp"
+            temporary.write_text(json.dumps(config))
+            os.replace(temporary, config_file)
+            assert self.run_event_loop(
+                tctx, lambda: "moved.example" in mg.config["allowlist"]["domains"]
+            )
+            tctx.master.event_loop.close()
+
+    def test_failure_to_schedule_a_reload_is_logged(self, caplog, monkeypatch):
+        """G-19: the watcher thread does not raise when the loop is closed."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        with taddons.context(mg) as tctx:
+            loop = tctx.master.event_loop
+            call_soon_threadsafe = loop.call_soon_threadsafe
+
+            def closed(callback, *args):
+                # mitmproxy also uses the loop to forward the log records
+                if callback == mg.config_watcher.reload_if_changed:
+                    raise RuntimeError("Event loop is closed")
+                return call_soon_threadsafe(callback, *args)
+
+            monkeypatch.setattr(loop, "call_soon_threadsafe", closed)
+            mg.config_watcher.on_modified(FileModifiedEvent("./test/test_config.json"))
+
+        assert (
+            "failed to schedule the reload of the config file, keeping the "
+            "previous configuration: Event loop is closed" in caplog.text
+        )
+
+    def test_config_reload_edge_cases(self, caplog, tmp_path):
+        """
+        G-19, G-23: non JSON and deleted files keep the previous configuration,
+        an unchanged file is not reloaded, other files are ignored, and the
+        configuration records are written.
+        """
+        caplog.set_level("INFO")
+        mg = mispguard.MispGuard()
+        self.addons.append(mg)
+        config_file = tmp_path / "config.json"
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            tctx.configure(mg, config=str(config_file))
+            loaded = mg.config
+            assert "configuration loaded" in caplog.text
+            # the loaded configuration is dumped, with the derived mapping
+            assert '"instances_host_mapping": {' in caplog.text
+            assert "MispGuard initialized" in caplog.text
+
+            caplog.clear()
+            mg.config_watcher.reload_if_changed(str(config_file))
+            (tmp_path / "other.json").write_text("{")
+            mg.config_watcher.reload_if_changed(str(tmp_path / "other.json"))
+            assert caplog.text == ""
+            assert mg.config is loaded
+
+            config_file.write_text("{")
+            mg.config_watcher.reload_if_changed(str(config_file))
+            assert "%s modified, reloading addon..." % config_file in caplog.text
+            assert (
+                "failed to reload config file, keeping the previous configuration: "
+                "Expecting property name" in caplog.text
+            )
+            assert mg.config is loaded
+
+            config_file.unlink()
+            mg.configure(True)
+            assert (
+                "config file %s not found, keeping the previous configuration"
+                % config_file
+                in caplog.text
+            )
+            assert mg.config is loaded
+
+    @pytest.mark.asyncio
+    async def test_config_option_change_and_flow_after_reload(self, caplog, tmp_path):
+        """
+        G-19: a change of the `config` option at run time loads and watches
+        the new file, the next flows are evaluated with the new rules.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        event = self.fixture("test_event_non-blocked.json")
+
+        flow = self.http_flow(
+            "instance1-comp1.com", self.EVENT_VIEW_PATH, response=event
+        )
+        self.evaluate(mg, flow)
+        assert flow.response.status_code == 200
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        config["instances"]["instance_1_1"]["blocked_attribute_types"].append("ip-src")
+        other_dir = tmp_path / "other"
+        other_dir.mkdir()
+        config_file = other_dir / "config.json"
+        config_file.write_text(json.dumps(config))
+
+        with taddons.context(mg) as tctx:
+            tctx.configure(mg, config=str(config_file))
+        assert mg.watched_dir == str(other_dir)
+
+        flow = self.http_flow(
+            "instance1-comp1.com", self.EVENT_VIEW_PATH, response=event
+        )
+        self.evaluate(mg, flow)
+        self.assert_blocked(flow, caplog, "attribute with a blocked type: ip-src")
+
+    @pytest.mark.parametrize("missing", ["config.schema.json", "logging.yaml"])
+    def test_start_up_without_a_tsf_file(self, missing, tmp_path):
+        """G-20: the TOE does not start without its schema or logging file."""
+        for name in ("mispguard.py", "config.schema.json", "logging.yaml"):
+            if name != missing:
+                shutil.copy(name, tmp_path / name)
+        shutil.copy("./test/test_config.json", tmp_path / "config.json")
+        (tmp_path / "logs").mkdir()
+
+        script = (
+            "import sys, mispguard\n"
+            "from mitmproxy.test import taddons\n"
+            "mg = mispguard.MispGuard()\n"
+            "with taddons.context(mg) as tctx:\n"
+            "    tctx.configure(mg, config='config.json')\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+        assert result.returncode == 1
+        if missing == "logging.yaml":
+            assert "No such file or directory: 'logging.yaml'" in result.stderr
+        else:
+            log = (tmp_path / "logs" / "misp-guard.log").read_text()
+            assert (
+                "failed to load config file: [Errno 2] No such file or directory: "
+                "'config.schema.json'" in log
+            )
+            assert "MispGuard initialized" not in log
+
+    @staticmethod
+    def mitmdump() -> str:
+        path = os.path.join(os.path.dirname(sys.executable), "mitmdump")
+        return path if os.path.exists(path) else shutil.which("mitmdump")
+
+    def prepare_mitmdump(self, tmp_path) -> None:
+        for name in ("mispguard.py", "config.schema.json", "logging.yaml"):
+            shutil.copy(name, tmp_path / name)
+        (tmp_path / "logs").mkdir()
+
+    def test_command_line_exit_status_on_invalid_configuration(self, tmp_path):
+        """G-21: the real command line stops with exit status 1."""
+        self.prepare_mitmdump(tmp_path)
+        (tmp_path / "config.json").write_text("{}")
+
+        result = subprocess.run(
+            [
+                self.mitmdump(),
+                "-q",
+                "-s",
+                "mispguard.py",
+                "--listen-host",
+                "127.0.0.1",
+                "-p",
+                "0",
+                "--set",
+                "confdir=%s" % (tmp_path / "confdir"),
+                "--set",
+                "config=config.json",
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            timeout=60,
+        )
+
+        assert result.returncode == 1
+        log = (tmp_path / "logs" / "misp-guard.log").read_text()
+        assert "failed to load config file: invalid configuration: " in log
+
+    def test_command_line_mediates_the_traffic(self, tmp_path):
+        """
+        G-21: the TOE started with its real command line rejects a flow and
+        stops with exit status 0 on SIGINT.
+        """
+        self.prepare_mitmdump(tmp_path)
+        shutil.copy("./test/test_config.json", tmp_path / "config.json")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+
+        process = subprocess.Popen(
+            [
+                self.mitmdump(),
+                "-q",
+                "-s",
+                "mispguard.py",
+                "--listen-host",
+                "127.0.0.1",
+                "-p",
+                str(port),
+                "--set",
+                "confdir=%s" % (tmp_path / "confdir"),
+                "--set",
+                "config=config.json",
+            ],
+            cwd=tmp_path,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        log_file = tmp_path / "logs" / "misp-guard.log"
+        try:
+            # mitmproxy may listen before the script is loaded, wait for both
+            deadline = time.monotonic() + 30
+            ready = False
+            while not ready and time.monotonic() < deadline:
+                time.sleep(0.1)
+                if (
+                    log_file.exists()
+                    and "MispGuard initialized" in log_file.read_text()
+                ):
+                    try:
+                        with socket.create_connection(("127.0.0.1", port), timeout=1):
+                            ready = True
+                    except OSError:
+                        pass
+            assert ready
+
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port})
+            )
+            with pytest.raises(urllib.error.HTTPError) as error:
+                opener.open("http://unknown.example/events/view/1", timeout=10)
+            assert error.value.code == 403
+            assert error.value.read() == b"Forbidden"
+        finally:
+            process.send_signal(signal.SIGINT)
+            returncode = process.wait(timeout=30)
+
+        assert returncode == 0
+        log = log_file.read_text()
+        assert (
+            "request blocked: [GET]/events/view/1 - source host 127.0.0.1 does not "
+            "exist in instances hosts mapping - source: 127.0.0.1" in log
+        )
+        assert "MispGuard shutting down" in log
+        assert "MispGuard unloaded while mitmproxy is running" not in log
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("injected_in", ["path", "tag"])
+    async def test_control_characters_are_removed_from_the_records(
+        self, injected_in, caplog
+    ):
+        """
+        G-22, O-06: the records of a flow carrying control characters in its
+        path or in a tag stay one line each with the formatter of the TOE.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+        stream = io.StringIO()
+        handler = logging.StreamHandler(stream)
+        handler.setFormatter(mispguard.SafeFormatter(fmt="%(levelname)s - %(message)s"))
+        mispguard.logger.addHandler(handler)
+
+        forged = "\r\nINFO - request allowed: forged\x00\x1b[2J\t\x7f"
+        path = "/events/add/metadata:1"
+        event = self.fixture("test_event_non-blocked.json")
+        event["Event"]["Tag"] = [{"name": "tlp:green"}, {"name": "tlp:amber"}]
+        if injected_in == "path":
+            path += forged
+        else:
+            event["Event"]["Tag"][1]["name"] += forged
+        try:
+            flow = self.http_flow(
+                "instance1-comp1.com",
+                path,
+                method="POST",
+                src="40.0.0.1",
+                request=event,
+            )
+            self.evaluate(mg, flow)
+        finally:
+            mispguard.logger.removeHandler(handler)
+
+        lines = stream.getvalue().splitlines()
+        assert lines
+        assert all(line.startswith(("INFO - ", "ERROR - ")) for line in lines)
+        assert not [line for line in lines if line.startswith("INFO - request allowed")]
+        sanitized = "INFO - request allowed: forged[2J"
+        if injected_in == "path":
+            # a path with a line break matches no mediated endpoint
+            expected = (
+                "ERROR - request blocked: [POST]/events/add/metadata:1%s - endpoint "
+                "not allowed - source: 40.0.0.1 (instance_1_4)" % sanitized
+            )
+        else:
+            expected = (
+                "ERROR - request blocked: [POST]/events/add/metadata:1 - event has a "
+                "non-allowed tag of required taxonomy tlp: tlp:amber%s - source: "
+                "40.0.0.1 (instance_1_4)" % sanitized
+            )
+        assert expected in lines
+
+    def test_sanitize_log_input(self):
+        """G-22: every control character is removed, other characters are kept."""
+        controls = "".join(chr(c) for c in range(0x20)) + "\x7f"
+        assert mispguard.sanitize_log_input("a%sb é ü" % controls) == "ab é ü"
+
+    def test_logging_configuration(self):
+        """
+        G-25: handlers of logging.yaml: records written to the file from the
+        INFO level, daily rotation, one year kept, the formatter of the TOE.
+        """
+        handlers = logging.getLogger().handlers
+        files = [h for h in handlers if isinstance(h, TimedRotatingFileHandler)]
+        consoles = [
+            h
+            for h in handlers
+            if type(h) is logging.StreamHandler and h.stream is sys.stdout
+        ]
+        assert len(files) == 1 and len(consoles) == 1
+        file = files[0]
+
+        assert file.level == logging.INFO
+        assert file.when == "D"
+        assert file.interval == 24 * 60 * 60
+        assert file.backupCount == 365
+        assert file.baseFilename == os.path.abspath("./logs/misp-guard.log")
+        for handler in (file, consoles[0]):
+            assert isinstance(handler.formatter, mispguard.SafeFormatter)
+
+        record = logging.LogRecord(
+            "mispguard",
+            logging.ERROR,
+            __file__,
+            1,
+            "request blocked: %s",
+            ("a\nb",),
+            None,
+        )
+        assert re.fullmatch(
+            r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} - mispguard - ERROR - "
+            r"request blocked: ab",
+            file.format(record),
+        )
+
+    @pytest.mark.asyncio
+    async def test_source_of_undeclared_and_non_http_flows(self, caplog):
+        """G-24: the source suffix of an undeclared source and of non HTTP flows."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp1.com", "/servers/getVersion", src="99.9.9.9"
+        )
+        self.evaluate(mg, flow)
+        messages = [r.getMessage() for r in caplog.records]
+        assert (
+            "request blocked: [GET]/servers/getVersion - source host 99.9.9.9 does "
+            "not exist in instances hosts mapping - source: 99.9.9.9" in messages
+        )
+
+        for src, source in (
+            ("10.0.0.1", "10.0.0.1 (instance_1_1)"),
+            ("99.9.9.9", "99.9.9.9"),
+        ):
+            for make_flow, start in (
+                (tflow.ttcpflow, mg.tcp_start),
+                (tflow.tudpflow, mg.udp_start),
+                (tflow.twebsocketflow, mg.websocket_start),
+            ):
+                caplog.clear()
+                flow = make_flow()
+                flow.client_conn.peername = (src, 22)
+                start(flow)
+                assert (
+                    caplog.records[-1]
+                    .getMessage()
+                    .endswith("non HTTP traffic not allowed - source: %s" % source)
+                )
+
+        flow = tflow.ttcpflow()
+        flow.server_conn.address = None
+        mg.tcp_start(flow)
+        assert (
+            caplog.records[-1]
+            .getMessage()
+            .startswith("request blocked: [TCP]unknown - non HTTP traffic not allowed")
+        )
+
+    class FlakyMessage:
+        """A message whose first change raises, to inject a fault."""
+
+        def __init__(self):
+            self.changes = 0
+            self._content = b"data"
+            self.dropped = False
+
+        @property
+        def content(self):
+            return self._content
+
+        @content.setter
+        def content(self, value):
+            self.changes += 1
+            if self.changes == 1:
+                raise RuntimeError("injected")
+            self._content = value
+
+        def drop(self):
+            self.changes += 1
+            if self.changes == 1:
+                raise RuntimeError("injected")
+            self.dropped = True
+
+    @pytest.mark.parametrize("protocol", ["tcp", "udp"])
+    def test_fail_closed_on_non_http_message_hooks(self, protocol, caplog):
+        """G-26: a failing message hook still drops the content."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = getattr(tflow, "t%sflow" % protocol)()
+        message = self.FlakyMessage()
+        flow.messages.append(message)
+        getattr(mg, "%s_message" % protocol)(flow)
+
+        assert (
+            "unexpected error in the %s_message hook, rejecting: "
+            "RuntimeError('injected')" % protocol in caplog.text
+        )
+        assert message.content == b""
+
+    def test_fail_closed_on_websocket_message_hook(self, caplog):
+        """G-26: a failing WebSocket message hook still drops the message."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = tflow.twebsocketflow()
+        message = self.FlakyMessage()
+        flow.websocket.messages.append(message)
+        mg.websocket_message(flow)
+
+        assert (
+            "unexpected error in the websocket_message hook, rejecting: "
+            "RuntimeError('injected')" in caplog.text
+        )
+        assert message.dropped
+
+    @pytest.mark.parametrize("hook", ["tcp_start", "udp_start", "websocket_start"])
+    def test_fail_closed_on_non_http_start_hooks(self, hook, caplog, monkeypatch):
+        """G-26: a failing start hook is recorded and does not raise."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        def broken(flow, protocol):
+            raise RuntimeError("injected")
+
+        monkeypatch.setattr(mg, "forbidden_connection", broken)
+        flow = {"tcp_start": tflow.ttcpflow, "udp_start": tflow.tudpflow}.get(
+            hook, tflow.twebsocketflow
+        )()
+        getattr(mg, hook)(flow)
+
+        assert (
+            "unexpected error in the %s hook, rejecting: RuntimeError('injected')"
+            % hook
+            in caplog.text
+        )
+
+    def test_failure_of_the_fail_secure_action_is_logged(self, caplog):
+        """G-26: `failed to reject after an error in <hook>: <repr>`."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = tflow.ttcpflow()
+        flow.messages.clear()
+        mg.tcp_message(flow)
+
+        assert (
+            "failed to reject after an error in tcp_message: "
+            "IndexError('list index out of range')" in caplog.text
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "change, reason",
+        [
+            (
+                lambda e: e.__setitem__("Tag", [{"name": "TLP:RED"}]),
+                "event has blocked tag: TLP:RED",
+            ),
+            (
+                lambda e: e["Attribute"][0].__setitem__("type", "EMAIL"),
+                "attribute with a blocked type: EMAIL",
+            ),
+            (
+                lambda e: e.__setitem__(
+                    "Object",
+                    [{"name": "Person", "distribution": "5", "Attribute": []}],
+                ),
+                "object with a blocked type: Person",
+            ),
+            (
+                lambda e: e.__setitem__(
+                    "SharingGroup", {"uuid": "B9E656BA-B9C0-4506-83ED-7B54B43A57CB"}
+                ),
+                "event has blocked sharing group uuid: "
+                "B9E656BA-B9C0-4506-83ED-7B54B43A57CB",
+            ),
+        ],
+    )
+    async def test_letter_case_insensitive_matching_on_instance_flows(
+        self, change, reason, caplog
+    ):
+        """
+        Tags, attribute types, object types and sharing group UUIDs are
+        matched regardless of letter case on instance flows.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture("test_event_non-blocked.json")
+        change(event["Event"])
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            "/events/add/metadata:1",
+            method="POST",
+            request=event,
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, reason, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    async def test_record_levels(self, caplog):
+        """
+        G-25: the level of the records: INFO for the allowed flows and the
+        configuration, WARNING for the skipped X-UserOrgUUID check, ERROR for
+        the rejections.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture("test_event_xuserorguuid-blocked_sharing_group.json")
+        event["Event"]["SharingGroup"]["SharingGroupServer"] = [{"all_orgs": True}]
+        self.evaluate(
+            mg,
+            self.http_flow(
+                "instance1-comp1.com",
+                self.EVENT_VIEW_PATH,
+                response=event,
+                response_headers={
+                    "X-UserOrgUUID": "8b9661a3-8544-4f8d-94be-cd7ebe87e922"
+                },
+            ),
+        )
+        self.evaluate(mg, self.http_flow("instance1-comp1.com", "/users"))
+
+        levels = {}
+        for record in caplog.records:
+            for prefix in (
+                "configuration loaded",
+                "MispGuard initialized",
+                "request allowed",
+                "response allowed",
+                "sharing group server with `all_orgs` flag found",
+                "rejecting non allowed request",
+                "request blocked",
+            ):
+                if record.getMessage().startswith(prefix):
+                    levels[prefix] = record.levelname
+        assert levels == {
+            "configuration loaded": "INFO",
+            "MispGuard initialized": "INFO",
+            "request allowed": "INFO",
+            "response allowed": "INFO",
+            "sharing group server with `all_orgs` flag found": "WARNING",
+            "rejecting non allowed request": "ERROR",
+            "request blocked": "ERROR",
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "body, reason",
+        [
+            (b'{"event": {}}', "no `Event` property in request body"),
+            (b"", "invalid JSON body"),
+        ],
+    )
+    async def test_invalid_feed_event_body_is_blocked(self, body, reason, caplog):
+        """G-10: a feed event without `Event` property, or with an empty body."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.feed_flow(
+            "/doc/misp/feed-osint/1cc7bcb1-a0f0-4c2e-8c1c-b3e0b9f0a001.json"
+        )
+        flow.response.content = body
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, reason, "10.0.0.1 (instance_1_1)")
+
+    @pytest.mark.parametrize("load", [load_pull_scenarios, load_push_scenarios])
+    def test_scenario_names_are_unique(self, load):
+        """
+        A duplicated scenario name hides a duplicated or mislabelled scenario
+        (ATE.md, O-02).
+        """
+        names = [scenario["name"] for scenario in load()]
+        assert len(names) == len(set(names))

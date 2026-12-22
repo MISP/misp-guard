@@ -1,4 +1,5 @@
 import asyncio
+import http.server
 import io
 import json
 import logging
@@ -14,10 +15,12 @@ import time
 import urllib.error
 import urllib.request
 from logging.handlers import TimedRotatingFileHandler
+from typing import Optional
 
 import pytest
 from mitmproxy import connection
 from mitmproxy.http import Headers
+from mitmproxy.options import Options
 from mitmproxy.proxy import server_hooks
 from mitmproxy.test import taddons, tflow, tutils
 from watchdog.events import FileModifiedEvent
@@ -66,7 +69,11 @@ class TestMispGuard:
         mg = mispguard.MispGuard()
         self.addons.append(mg)
 
-        with taddons.context(mg) as tctx:
+        # stream_large_bodies is registered by the proxyserver addon, which the
+        # test context does not load; same definition as in mitmproxy 12.1.1
+        options = Options()
+        options.add_option("stream_large_bodies", Optional[str], None, "")
+        with taddons.context(mg, options=options) as tctx:
             tctx.configure(mg, config="./test/test_config.json")
             self.tctx = tctx
 
@@ -2855,6 +2862,7 @@ class TestMispGuard:
             ("udp_hosts", [".*"]),
             ("ignore_hosts", [".*"]),
             ("allow_hosts", ["instance1-comp1.com"]),
+            ("stream_large_bodies", "1k"),
         ],
     )
     def test_proxy_option_is_reverted_after_start_up(self, option, value, caplog):
@@ -2868,9 +2876,11 @@ class TestMispGuard:
         expected = mg.ENFORCED_PROXY_OPTIONS[option]
         current = getattr(self.tctx.options, option)
         assert (list(current) if isinstance(expected, list) else current) == expected
+        reason = mg.ENFORCED_PROXY_OPTIONS_REASONS.get(
+            option, "non HTTP traffic is not allowed"
+        )
         assert (
-            "mitmproxy option %s set to %r, non HTTP traffic is not allowed"
-            % (option, expected)
+            "mitmproxy option %s set to %r, %s" % (option, expected, reason)
             in caplog.text
         )
 
@@ -3202,17 +3212,17 @@ class TestMispGuard:
         log = (tmp_path / "logs" / "misp-guard.log").read_text()
         assert "failed to load config file: invalid configuration: " in log
 
-    def test_command_line_mediates_the_traffic(self, tmp_path):
-        """
-        G-21: the TOE started with its real command line rejects a flow and
-        stops with exit status 0 on SIGINT.
-        """
-        self.prepare_mitmdump(tmp_path)
-        shutil.copy("./test/test_config.json", tmp_path / "config.json")
+    @staticmethod
+    def free_port(host: str = "127.0.0.1") -> int:
         with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+            s.bind((host, 0))
+            return s.getsockname()[1]
 
+    def start_mitmdump(self, tmp_path, port: int, *options: str):
+        """
+        Starts the TOE with its real command line and waits until it is
+        initialized and listening.
+        """
         process = subprocess.Popen(
             [
                 self.mitmdump(),
@@ -3227,29 +3237,42 @@ class TestMispGuard:
                 "confdir=%s" % (tmp_path / "confdir"),
                 "--set",
                 "config=config.json",
+                *options,
             ],
             cwd=tmp_path,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         log_file = tmp_path / "logs" / "misp-guard.log"
-        try:
-            # mitmproxy may listen before the script is loaded, wait for both
-            deadline = time.monotonic() + 30
-            ready = False
-            while not ready and time.monotonic() < deadline:
-                time.sleep(0.1)
-                if (
-                    log_file.exists()
-                    and "MispGuard initialized" in log_file.read_text()
-                ):
-                    try:
-                        with socket.create_connection(("127.0.0.1", port), timeout=1):
-                            ready = True
-                    except OSError:
-                        pass
-            assert ready
+        # mitmproxy may listen before the script is loaded, wait for both
+        deadline = time.monotonic() + 30
+        ready = False
+        while not ready and time.monotonic() < deadline:
+            time.sleep(0.1)
+            if log_file.exists() and "MispGuard initialized" in log_file.read_text():
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=1):
+                        ready = True
+                except OSError:
+                    pass
+        if not ready:
+            process.kill()
+            process.wait(timeout=30)
+        assert ready
+        return process
 
+    def test_command_line_mediates_the_traffic(self, tmp_path):
+        """
+        G-21: the TOE started with its real command line rejects a flow and
+        stops with exit status 0 on SIGINT.
+        """
+        self.prepare_mitmdump(tmp_path)
+        shutil.copy("./test/test_config.json", tmp_path / "config.json")
+        port = self.free_port()
+
+        process = self.start_mitmdump(tmp_path, port)
+        log_file = tmp_path / "logs" / "misp-guard.log"
+        try:
             opener = urllib.request.build_opener(
                 urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port})
             )
@@ -3269,6 +3292,114 @@ class TestMispGuard:
         )
         assert "MispGuard shutting down" in log
         assert "MispGuard unloaded while mitmproxy is running" not in log
+
+    def test_command_line_does_not_stream_bodies(self, tmp_path):
+        """
+        G-17: with `--set stream_large_bodies` on the real command line, large
+        PUSH and PULL bodies are still buffered and inspected: an event with a
+        blocked tag is not relayed in either direction.
+        """
+        self.prepare_mitmdump(tmp_path)
+        event = {
+            "Event": {
+                "uuid": "11111111-1111-1111-1111-111111111111",
+                "info": "large event " + "x" * 5000,
+                "distribution": "1",
+                "Tag": [{"name": "tlp:red"}],
+                "Attribute": [],
+            }
+        }
+        body = json.dumps(event).encode()
+        received = []
+
+        class Upstream(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("content-length", 0))
+                received.append(self.rfile.read(length))
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"saved": true}')
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        # the source is the client address 127.0.0.1, the destination a
+        # second loopback address, both with `tlp:red` blocked
+        upstream = http.server.HTTPServer(("127.0.0.2", 0), Upstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        upstream_port = upstream.server_address[1]
+
+        with open("./test/test_config.json", "r") as f:
+            config = json.load(f)
+        source = dict(config["instances"]["instance_1_1"])
+        source.update(ip="127.0.0.1", host="source.local", port=upstream_port)
+        destination = dict(config["instances"]["instance_1_2"])
+        destination.update(
+            ip="127.0.0.2",
+            host="destination.local",
+            port=upstream_port,
+            compartment_id=source["compartment_id"],
+        )
+        destination["taxonomies_rules"] = {
+            "required_taxonomies": [],
+            "allowed_tags": {},
+            "blocked_tags": ["tlp:red"],
+        }
+        config["instances"] = {"source": source, "destination": destination}
+        (tmp_path / "config.json").write_text(json.dumps(config))
+
+        port = self.free_port()
+        process = self.start_mitmdump(tmp_path, port, "--set", "stream_large_bodies=1k")
+        try:
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port})
+            )
+            url = "http://127.0.0.2:%d/events" % upstream_port
+
+            # the URL is a fixed http:// URL of the test
+            push = urllib.request.Request(  # noqa: S310
+                url + "/add",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError) as error:
+                opener.open(push, timeout=10)
+            assert error.value.code == 403
+
+            with pytest.raises(urllib.error.HTTPError) as error:
+                opener.open(url + "/view/" + event["Event"]["uuid"], timeout=10)
+            assert error.value.code == 403
+            assert error.value.read() == b"Forbidden"
+        finally:
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=30)
+            upstream.shutdown()
+            upstream.server_close()
+
+        assert received == []
+        log = (tmp_path / "logs" / "misp-guard.log").read_text()
+        assert (
+            "mitmproxy option stream_large_bodies set to None, "
+            "streamed bodies are not inspected" in log
+        )
+        assert (
+            "request blocked: [POST]/events/add - event has blocked tag: tlp:red" in log
+        )
+        assert (
+            "request blocked: [GET]/events/view/%s - event has blocked tag: tlp:red"
+            % event["Event"]["uuid"]
+            in log
+        )
+        assert "empty message body" not in log
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("injected_in", ["path", "tag"])

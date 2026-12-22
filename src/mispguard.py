@@ -244,7 +244,8 @@ class MispGuard:
         ]
 
     # mitmproxy options that would relay traffic without presenting it to the
-    # HTTP hooks: raw TCP/UDP, WebSockets and ignored hosts
+    # HTTP hooks: raw TCP/UDP, WebSockets and ignored hosts, or relay HTTP
+    # bodies before the hooks inspect them: streamed bodies
     ENFORCED_PROXY_OPTIONS = {
         "rawtcp": False,
         "websocket": False,
@@ -252,13 +253,20 @@ class MispGuard:
         "udp_hosts": [],
         "ignore_hosts": [],
         "allow_hosts": [],
+        "stream_large_bodies": None,
+    }
+
+    # reason recorded when an option is reset, by default the option relays
+    # non HTTP traffic
+    ENFORCED_PROXY_OPTIONS_REASONS = {
+        "stream_large_bodies": "streamed bodies are not inspected",
     }
 
     def enforce_proxy_options(self) -> bool:
         """
-        Resets the mitmproxy options that would let non HTTP traffic bypass
-        the addon. Returns True if an option was changed, the change triggers
-        a new `configure` call.
+        Resets the mitmproxy options that would let non HTTP traffic or
+        streamed HTTP bodies bypass the addon. Returns True if an option was
+        changed, the change triggers a new `configure` call.
         """
         updates = {}
         for name, value in self.ENFORCED_PROXY_OPTIONS.items():
@@ -266,10 +274,10 @@ class MispGuard:
                 continue
             current = getattr(ctx.options, name)
             if (list(current) if isinstance(value, list) else current) != value:
-                logger.info(
-                    "mitmproxy option %s set to %r, non HTTP traffic is not allowed"
-                    % (name, value)
+                reason = self.ENFORCED_PROXY_OPTIONS_REASONS.get(
+                    name, "non HTTP traffic is not allowed"
                 )
+                logger.info("mitmproxy option %s set to %r, %s" % (name, value, reason))
                 updates[name] = value
 
         if updates:

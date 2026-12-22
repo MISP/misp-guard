@@ -5,7 +5,7 @@
 | **Document** | Test Documentation (ATE_FUN.1, ATE_COV.2, ATE_DPT.1) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-16 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL |
 
 ## Table of Contents
@@ -205,7 +205,7 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-15 | `test_pull_unknown_dst_host` | 1 | 1.1 | Undeclared destination rejected. | `[GET]instance99-comp1.com` + EV, source 10.0.0.1. | `403`; `RB[GET]EV - destination host instance99-comp1.com does not exist in instances hosts mapping`. |
 | T-16 | `test_dst_port_not_allowed` | 1 | 1.1, 4 | Destination port must be the declared one; one record per rejection with its source. | `[GET]instance1-comp1.com:4444/users/view/me.json`, source 20.0.0.2. | `403`; `RB[GET]/users/view/me.json - destination port is not allowed - source: 20.0.0.2 (instance_2_2)`; exactly one `request blocked` record. |
 | T-17 | `test_compartment_not_reachable` | 1 | 1.1, 4 | Compartment rule; one record per rejection with its source. | `[GET]instance1-comp2.com/users/view/me.json`, source 30.0.0.1 (compartment_3, cannot reach compartment_2). | `403`; `RB[GET]/users/view/me.json - cannot reach compartment - source: 30.0.0.1 (instance_1_3)`; exactly one `request blocked` record. |
-| T-18 | `test_non_http_proxy_options_are_enforced` | 1 | 1.4, 4 | The mitmproxy options relaying non HTTP traffic are forced, including when changed later. | Load the addon; then `options.update(rawtcp=True, tcp_hosts=["instance1-comp1.com"])`. | After load, each of `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts` equals its enforced value; after the update `rawtcp is False`, `tcp_hosts == []`; `mitmproxy option rawtcp set to False, non HTTP traffic is not allowed`. |
+| T-18 | `test_non_http_proxy_options_are_enforced` | 1 | 1.4, 4 | The mitmproxy options relaying non HTTP traffic are forced, including when changed later. | Load the addon; then `options.update(rawtcp=True, tcp_hosts=["instance1-comp1.com"])`. | After load, each of `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts`, `stream_large_bodies` equals its enforced value; after the update `rawtcp is False`, `tcp_hosts == []`; `mitmproxy option rawtcp set to False, non HTTP traffic is not allowed`. |
 | T-19 | `test_non_http_flow_is_blocked` | 2 | 1.4, 4 | Raw TCP and UDP flows are recorded and their content is not relayed. | `ttcpflow()` / `tudpflow()`; `tcp_start`/`udp_start`, then `*_message` for each message. | `RB[TCP]<host>:<port> - non HTTP traffic not allowed` (resp. `[UDP]`); content of the last message is `b""`. |
 | T-20 | `test_websocket_flow_is_blocked` | 1 | 1.4, 4 | WebSocket flows are recorded and their messages dropped. | `twebsocketflow()`; `websocket_start`, `websocket_message`. | `RB[WebSocket]` present; last WebSocket message `dropped`. |
 | T-21 | `test_unexpected_hook_error_rejects_the_flow` | 2 | 1.1, 1.2, 4 | An exception escaping the `request` or `response` hook rejects the flow instead of letting mitmproxy forward it (`fail_closed`). | Fault injection: `mg.get_feed` replaced by a function raising `KeyError("urls")`; `tflow.tflow(resp=True)` passed to `request` (case `request`) or `response` (case `response`). | `unexpected error in the <hook> hook, rejecting: KeyError('urls')`; `request blocked: [GET]/path - unexpected error, rejecting <hook>`; `403`. |
@@ -276,7 +276,7 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-86 | `test_non_allowed_feed_response_is_blocked` | 1 | 1.2 | `response` hook for a non mediated feed endpoint. | `response` for `[GET]feed1.com/doc/misp/feed-osint/other.txt`. | `rejecting non allowed feed response from /doc/misp/feed-osint/other.txt`; `403` with `endpoint not allowed`. |
 | T-87 | `test_feed_error_response_is_forwarded_unaltered` | 2 | 1.2 | Feed error responses are forwarded. | feed_1 manifest, response `404` or `500` with body `error page`. | Status and body unchanged; no `request blocked` record. |
 | T-88 | `test_server_connect_decisions` | 9 | 1.3, 4 | Decisions of `server_connect`. | Instance by host name and by IP at its port, at another port; allowlisted domain at 443 and 8080; feed host at its port and at another port; undeclared host. | `error is None` when allowed; otherwise `connection not allowed.` with `destination port <port> for host <host> is not allowed` for the instance cases; no `unexpected error` record. |
-| T-89 | `test_proxy_option_is_reverted_after_start_up` | 6 | 1.4, 4 | Every enforced option is reverted when changed at run time. | `options.update` of `rawtcp=True`, `websocket=True`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` = `[".*"]`, `allow_hosts` = `["instance1-comp1.com"]` after load. | Option back to its enforced value; `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`. |
+| T-89 | `test_proxy_option_is_reverted_after_start_up` | 7 | 1.4, 4 | Every enforced option is reverted when changed at run time. | `options.update` of `rawtcp=True`, `websocket=True`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` = `[".*"]`, `allow_hosts` = `["instance1-comp1.com"]`, `stream_large_bodies="1k"` after load. | Option back to its enforced value; `mitmproxy option <name> set to <value>, <reason>` (`streamed bodies are not inspected` for `stream_large_bodies`, otherwise `non HTTP traffic is not allowed`). |
 | T-90 | `test_schema_constraints` | 9 | 2, 3, 4 | Schema constraints not exercised by T-23 and T-57. | Feed identifier `Feed-1`; `can_reach` key `Compartment-1` and value `Compartment-2`; feed url `not a uri`; feed type `csv`; `allowlist.domains` removed; `blocked_attribute_types` removed from an instance, `blocked_object_types` from a feed, `required_taxonomies` from a rule set. | `SystemExit(1)`; `failed to load config file: invalid configuration: ` with the corresponding message. |
 | T-91 | `test_non_json_config_file_at_start_up` | 1 | 2, 3, 4 | A configuration file that is not JSON stops the start-up. | `configure` with a file containing `{`. | `SystemExit(1)`; `failed to load config file: Expecting property name ...`; no `MispGuard initialized`. |
 | T-92 | `test_config_reload_is_applied_in_the_event_loop` | 1 | 2, 4 | A change detected by the watchdog thread is applied by the event loop of mitmproxy, never by the watchdog thread. | Modify the file; dispatch a `FileModifiedEvent` from another thread; then run the event loop. | Configuration unchanged after the dispatch; replaced once the loop has run; `<file> modified, reloading addon...`. |
@@ -299,8 +299,9 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-109 | `test_record_levels` | 1 | 4 | Level of the records. | Allowed pull with the `all_orgs` sharing group server and a non member header; rejected `[GET]/users`. | INFO for `configuration loaded`, `MispGuard initialized`, `request allowed`, `response allowed`; WARNING for `` sharing group server with `all_orgs` flag found ``; ERROR for `rejecting non allowed request` and `request blocked`. |
 | T-110 | `test_invalid_feed_event_body_is_blocked` | 2 | 1.2 | A feed event without `Event` property or with an empty body. | feed_1 event request, response `{"event": {}}` or empty. | `403` with `` no `Event` property in request body `` or `invalid JSON body`, with the source. |
 | T-111 | `test_scenario_names_are_unique` | 2 | — | The scenario names of T-50 and T-51 are unique (a duplicated name hides a duplicated or mislabelled scenario). | Names of the pull and push scenario files. | No duplicated name. |
+| T-112 | `test_command_line_does_not_stream_bodies` | 1 | 1.1, 1.4, 3, 4 | With `stream_large_bodies` on the real command line, large bodies are still buffered and evaluated in both directions. | `mitmdump -s mispguard.py --set config=config.json --set stream_large_bodies=1k`; a local upstream at `127.0.0.2`; source and destination instances blocking `tlp:red`; a PUSH `[POST]/events/add` and a PULL `[GET]/events/view/[UUID]` of a 5 KB event tagged `tlp:red`. | Both `403`; the upstream receives no request body; records `mitmproxy option stream_large_bodies set to None, streamed bodies are not inspected`, `RB[POST]/events/add - event has blocked tag: tlp:red`, `RB[GET]/events/view/[UUID] - event has blocked tag: tlp:red`; no `empty message body`. |
 
-Total: 111 test functions, 324 test cases.
+Total: 112 test functions, 326 test cases.
 
 ### 3.3. Data Driven Scenario Families
 
@@ -336,26 +337,26 @@ The observations made on the test suite during the analysis are resolved; they a
 | O-04 | `pull_analyst_note_non-blocked` requested the `Opinion` endpoint with a note fixture; `pull_galaxy_blocked_distribution_evel` contained a typographical error. | Resolved: the scenario requests `/analyst_data/index/Note/...`; renamed `pull_galaxy_blocked_distribution_level`. |
 | O-05 | The allowed scenarios asserted only the status code; the `request allowed` / `response allowed` records were only asserted on a feed flow and an allowlisted flow. | Resolved: T-50 and T-51 assert the allowed records of every allowed scenario (`assert_scenario_records`), as do T-65 to T-75 and the other new allowed flow tests. |
 | O-06 | The records captured with `caplog` are not formatted by the `SafeFormatter` of the TSF, no test observed the removal of the control characters. | Resolved: T-100 formats the records of a flow with the `SafeFormatter`, T-101 tests `sanitize_log_input`, T-102 asserts that the handlers of `logging.yaml` use the `SafeFormatter`. |
-| O-07 | The line coverage was not measured. | Resolved: `pytest-cov` is part of the locked test tools and the `coverage` job of the continuous integration enforces a minimum line coverage of 85 %. On 2026-12-16 the suite covers 96.7 % of the lines of `src/mispguard.py` (856 statements, 28 not executed). Branch coverage is not measured. Line coverage is a complement to, not a substitute for, the coverage analysis of Section 5. |
+| O-07 | The line coverage was not measured. | Resolved: `pytest-cov` is part of the locked test tools and the `coverage` job of the continuous integration enforces a minimum line coverage of 85 %. On 2026-12-22 the suite covers 96.9 % of the lines of `src/mispguard.py` (858 statements, 27 not executed). Branch coverage is not measured. Line coverage is a complement to, not a substitute for, the coverage analysis of Section 5. |
 
 ## 4. Actual Results (ATE_FUN.1)
 
 | Item | Value |
 |-|-|
-| Date of execution | 2026-12-16 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `4e6b3a4` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
-| Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), mitmproxy 12.1.1 |
+| Date of execution | 2026-12-22 |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `04195cb` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
+| Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), pytest-cov 7.1.0, mitmproxy 12.1.1; test tools installed from `src/requirements-dev.txt` |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
-| Collected | 324 test cases (111 test functions) |
-| Passed | 324 |
+| Collected | 326 test cases (112 test functions) |
+| Passed | 326 |
 | Failed / errors / skipped | 0 / 0 / 0 |
 | Warnings | 3 `DeprecationWarning` from third party packages (`pyasn1` `tagMap`/`typeMap`; `passlib` use of the `crypt` module), unrelated to the TSF |
-| Duration | 7.82 s |
+| Duration | 12.44 s |
 
 Summary line of the run:
 
 ```
-======================= 324 passed, 3 warnings in 7.82s ========================
+======================= 326 passed, 3 warnings in 12.44s =======================
 ```
 
 Actual results per test:
@@ -365,7 +366,7 @@ Actual results per test:
 | T-01 to T-49 | 67 | As in Section 3.2 | All PASSED |
 | T-50 `test_rules_pull` | 39 | As in Appendix A.1 | All PASSED |
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
-| T-52 to T-111 | 150 | As in Section 3.2 | All PASSED |
+| T-52 to T-112 | 152 | As in Section 3.2 | All PASSED |
 
 Since every assertion holds, the actual result of each test case is identical to its expected result. For each release, the complete verbose output of the run (one line per test case) and the coverage report are archived in the repository under `docs/eal4/evidence/<version>/` ([evidence/README.md](evidence/README.md)), together with the identifiers of the GitHub Actions runs of the workflows `test` and `lint` on the same commit (Python 3.12 and 3.13). The output for `v2.0` is produced on the release candidate.
 
@@ -386,7 +387,7 @@ For each TSFI, the parameters, actions, results and error messages described in 
 | TSFI-1.1 Instance HTTP flows | T-01 to T-17, T-21, T-45, T-50 to T-54, T-63, T-65 to T-78, T-80 to T-83, T-96, T-99, T-108 | 57 | 57 | 0 | 0 |
 | TSFI-1.2 Feed HTTP flows | T-21, T-25 to T-48, T-58, T-59, T-79, T-84 to T-87, T-110 | 27 | 27 | 0 | 0 |
 | TSFI-1.3 Upstream connections | T-22, T-49, T-88 | 7 | 7 | 0 | 0 |
-| TSFI-1.4 Non-HTTP traffic | T-18 to T-20, T-89, T-103 to T-107 | 8 | 8 | 0 | 0 |
+| TSFI-1.4 Non-HTTP traffic | T-18 to T-20, T-89, T-103 to T-107, T-112 | 9 | 9 | 0 | 0 |
 | TSFI-2 Configuration file | T-23, T-55 to T-57, T-61, T-90 to T-96 | 16 | 16 | 0 | 0 |
 | TSFI-3 Start-up | T-23, T-55 to T-57, T-60, T-62, T-97 to T-99, every test through `load_mispguard()` | 9 | 9 | 0 | 0 |
 | TSFI-4 Audit records | all; in particular T-58, T-59, T-64, T-94, T-95, T-100 to T-103, T-109 | 36 | 36 | 0 | 0 |
@@ -535,14 +536,15 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested an
 
 | # | Behaviour | Tests | Status |
 |-|-|-|-|
-| 1 | `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts` hold their enforced values after start-up | T-18 | Covered |
-| 2 | A later change of an option is reverted, with `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | T-18, T-89 (every option, with its record) | Covered |
-| 3 | Reverting `websocket`, `udp_hosts`, `ignore_hosts`, `allow_hosts` after start-up | T-89 | Covered |
+| 1 | `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts`, `stream_large_bodies` hold their enforced values after start-up | T-18 | Covered |
+| 2 | A later change of an option is reverted, with `mitmproxy option <name> set to <value>, <reason>` | T-18, T-89 (every option, with its record) | Covered |
+| 3 | Reverting `websocket`, `udp_hosts`, `ignore_hosts`, `allow_hosts`, `stream_large_bodies` after start-up | T-89 | Covered |
 | 4 | TCP flow recorded `request blocked: [TCP]<host>:<port> - non HTTP traffic not allowed`, content dropped | T-19 | Covered |
 | 5 | UDP flow recorded and content dropped | T-19 | Covered |
 | 6 | WebSocket flow recorded and messages dropped | T-20 | Covered |
 | 7 | Record suffix `- source: <source>`, and `unknown` when the server address is not known | T-103 | Covered |
 | 8 | Exception escaping a `tcp_*`, `udp_*` or `websocket_*` hook: recorded, message content dropped by `reject_after_error` | T-104 to T-106 | Covered |
+| 9 | `stream_large_bodies` set on the command line is reset: a PUSH request body and a PULL response body above the threshold are evaluated before they are forwarded, and nothing reaches the destination when they are rejected | T-112 | Covered |
 
 ### 5.7. TSFI-2 Configuration File and TSFI-3 Start-up
 
@@ -606,7 +608,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested an
 | 19 | Manifest entry removal records | T-25, T-27 | Covered |
 | 20 | `<feed> feed event signature response, passthrough`, `<feed> feed cache response, passthrough` | T-38, T-41 | Covered |
 | 21 | Non HTTP traffic record | T-19, T-20, T-103 (source suffix, `unknown` server address) | Covered |
-| 22 | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | T-18, T-89 | Covered |
+| 22 | `mitmproxy option <name> set to <value>, <reason>` (`non HTTP traffic is not allowed`, `streamed bodies are not inspected`) | T-18, T-89, T-112 | Covered |
 | 23 | `` sharing group server with `all_orgs` flag found, skip X-UserOrgUUID check `` (WARNING) | T-53 | Covered |
 | 24 | `destination port <port> for host <host> is not allowed` (upstream connection) | T-88 | Covered |
 | 25 | Control characters removed from every record (`sanitize_log_input`, `SafeFormatter`) | T-100, T-101, T-102 | Covered |
@@ -690,7 +692,7 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `configure`: construction of `instances_host_mapping` and of the parsed feeds (host, port, base path, ordering) | All flow tests (mapping, feeds on default `https` port); T-61, T-65 (host name and IP keys); T-84, T-85 (explicit port, `http`, ordering) | Covered |
 | `configure`: keeps the last valid configuration on a failed reload (FPT_FLS.1) | T-61, T-95 | Covered |
 | `configure`: exits at start-up on a failure | T-55 to T-57, T-90, T-91, T-97, T-98 | Covered |
-| `enforce_proxy_options` (interaction with SS-1: an option change triggers a new `configure`) | T-18, T-89 | Covered |
+| `enforce_proxy_options` (interaction with SS-1: an option change triggers a new `configure`) | T-18, T-89, T-112 | Covered |
 | `watch_config_dir` schedules the directory of the file | T-61, T-96 (directory changed with the `config` option) | Covered |
 | `ConfigWatcher.reload_if_changed`: path match, read error handled, checksum comparison, `configure(True)` | T-61, T-95 | Covered |
 | `ConfigWatcher.on_modified` / `on_moved` (interaction with the watchdog observer thread) | T-93 (real events), T-92 | Covered |

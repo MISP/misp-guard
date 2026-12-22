@@ -5,7 +5,7 @@
 | **Document** | Operational User Guidance (AGD_OPE.1) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-16 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. User Roles
@@ -71,7 +71,7 @@ MISP Guard is in a secure state when it runs with a valid configuration. When it
 | Configuration loaded | `configuration loaded`, followed by the configuration | Verify that the change was authorised; the record is the trace of the configuration in force. |
 | Configuration load or reload failure | `failed to load config file: ...`, `failed to reload config file, keeping the previous configuration: ...` | Correct the configuration. |
 | Configuration not reloaded | `failed to read config file <file>, keeping the previous configuration: ...`, `failed to schedule the reload of the config file, keeping the previous configuration: ...` | Write the file again, or restart MISP Guard. |
-| mitmproxy option reset | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | At start-up with the default options, expected for `rawtcp` and `websocket`. At any other time, investigate who changed the options. |
+| mitmproxy option reset | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`, or `mitmproxy option stream_large_bodies set to None, streamed bodies are not inspected` | At start-up with the default options, expected for `rawtcp` and `websocket`. At any other time, investigate who changed the options. |
 | `all_orgs` sharing group | `sharing group server with all_orgs flag found, skip X-UserOrgUUID check` | None; the check is not applicable. |
 | Shutdown | `MispGuard shutting down` | Investigate if not planned. |
 

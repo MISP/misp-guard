@@ -5,7 +5,7 @@
 | **Document name** | TOE Design (ADV_TDS.3 Basic modular design) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-16 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL |
 
 ## 1. Introduction
@@ -396,7 +396,8 @@ Each module is described with: subsystem; purpose; SFR-related category with its
 - `allowed_endpoints`: 20 entries (regular expression anchored with `^` and `$`, list of methods), e.g. `^\/servers\/getVersion$` `GET`, `^\/events\/view\/[\w\-]{36}$` `HEAD`, `^\/events\/add.*$` `POST`;
 - `conditional_endpoints`: 4 entries, each with the instance setting that enables it: `/users/resetauthkey/me` (`allow_sync_auth_key_refresh`) and three sightings endpoints (`allow_sightings`);
 - `misp_feed_endpoints`: 4 entries relative to the feed base path, each with the flag it sets on the flow: `/manifest.json` (`is_feed_manifest`), `/<uuid>.json` (`is_feed_event`), `/<uuid>.asc` (`is_feed_event_signature`), `/hashes.csv` (`is_feed_cache`, setting `allow_caching`);
-- `ENFORCED_PROXY_OPTIONS`: `rawtcp=False`, `websocket=False`, `tcp_hosts=[]`, `udp_hosts=[]`, `ignore_hosts=[]`, `allow_hosts=[]`.
+- `ENFORCED_PROXY_OPTIONS`: `rawtcp=False`, `websocket=False`, `tcp_hosts=[]`, `udp_hosts=[]`, `ignore_hosts=[]`, `allow_hosts=[]`, `stream_large_bodies=None`;
+- `ENFORCED_PROXY_OPTIONS_REASONS`: the reason recorded when an option is reset, `streamed bodies are not inspected` for `stream_large_bodies`; the other options use `non HTTP traffic is not allowed`.
 
 The tables are not modified after construction and cannot be changed by the configuration.
 
@@ -621,7 +622,7 @@ If applying the action raises an `Exception`, the ERROR record `failed to reject
 | **Interface** | `enforce_proxy_options() -> bool`. Returns `True` if at least one option was changed, `False` otherwise. Raises: none by design. |
 | **Interactions** | Reads `ENFORCED_PROXY_OPTIONS` and `ctx.options`; calls `ctx.options.update` (mitmproxy). Called by `configure`. |
 
-**SFR-related behaviour.** For each `(name, value)` of `ENFORCED_PROXY_OPTIONS`: skip the option if it does not exist in `ctx.options`; compare its current value (converted to a list for list-valued options) with the enforced value; if different, write the INFO record `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` and add it to the updates. If there are updates, apply them in one `ctx.options.update(...)` call and return `True`.
+**SFR-related behaviour.** For each `(name, value)` of `ENFORCED_PROXY_OPTIONS`: skip the option if it does not exist in `ctx.options`; compare its current value (converted to a list for list-valued options) with the enforced value; if different, write the INFO record `mitmproxy option <name> set to <value>, <reason>`, with the reason of `ENFORCED_PROXY_OPTIONS_REASONS` or `non HTTP traffic is not allowed` by default, and add it to the updates. If there are updates, apply them in one `ctx.options.update(...)` call and return `True`.
 
 #### 6.2.3. `watch_config_dir`
 

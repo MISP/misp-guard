@@ -5,7 +5,7 @@
 | **Document** | Functional Specification (ADV_FSP.4) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-16 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Introduction
@@ -242,7 +242,7 @@ Every rejection at TSFI-1.1 and TSFI-1.2, including those of the hook level fail
 | RSN-5 | `empty message body` | Message content is `None` (event, shadow attributes, galaxy cluster view, feed manifest, feed event). | 1.1, 1.2 |
 | RSN-6 | `invalid JSON body` | Body is not valid JSON (same messages as RSN-5). | 1.1, 1.2 |
 | RSN-7 | ``no `Event` property in request body`` | JSON body of an event (PUSH request, PULL response or feed event response) without the `Event` member. The text says "request body" also for responses. | 1.1, 1.2 |
-| RSN-8 | `empty request body` | PULL event response whose request content is `None`. In mitmproxy 12.1.1 a buffered request, including a GET without a body, has the content `b""`; the content is `None` only for a request whose body was streamed (option `stream_large_bodies`) while `store_streamed_bodies` is off. With the default options the condition is not reachable. | 1.1 |
+| RSN-8 | `empty request body` | PULL event response whose request content is `None`. In mitmproxy 12.1.1 a buffered request, including a GET without a body, has the content `b""`; the content is `None` only for a request whose body was streamed (option `stream_large_bodies`) while `store_streamed_bodies` is off. The TOE enforces `stream_large_bodies=None` (TSFI-1.4), so the condition is not reachable in the evaluated configuration. | 1.1 |
 | RSN-9 | `<JSON decoder error text>` (e.g. `Expecting value: line 1 column 1 (char 0)`) | Body of `pushCluster`, `bulkSaveSightings`, `pushAnalystData` requests, or of sightings / analyst data PULL responses, is not valid JSON. The text is that of the Python `json` exception. | 1.1 |
 | RSN-10 | `{'minimal': 1, 'published': 1} is required for /events/index requests` | `[POST]/events/index` body without `minimal` = `1` and `published` = `1`. | 1.1 |
 | RSN-11 | `{'minimal': 1, 'published': 1} is required for /galaxy_clusters/restSearch requests` | Same for `[POST]/galaxy_clusters/restSearch`. | 1.1 |
@@ -380,7 +380,7 @@ No TOE audit record is generated for a refused connection to an undeclared host 
 
 ### 6.1. Purpose
 
-TSFI-1.4 covers the traffic that mitmproxy can relay without presenting it to the HTTP hooks: raw TCP, UDP and WebSocket messages, and hosts excluded from interception. The TSF prevents such traffic from being relayed and records any attempt (FDP_IFF.1.5).
+TSFI-1.4 covers the traffic that mitmproxy can relay without presenting it to the HTTP hooks: raw TCP, UDP and WebSocket messages, hosts excluded from interception, and HTTP bodies streamed before the hooks evaluate them. The TSF prevents such traffic from being relayed and records any attempt (FDP_IFF.1.5).
 
 ### 6.2. Method of Use
 
@@ -396,6 +396,7 @@ The interface is not used deliberately: unmodified MISP instances only use HTTP(
 | `udp_hosts` | list of patterns | `[]` | `[]` | No host is handled in generic UDP mode. |
 | `ignore_hosts` | list of patterns | `[]` | `[]` | No host bypasses the interception. |
 | `allow_hosts` | list of patterns | `[]` | `[]` | All hosts are intercepted. |
+| `stream_large_bodies` | size or `None` | `None` | `None` | No body is streamed: every request and response body is buffered and evaluated by the hooks before it is forwarded. |
 | TCP / UDP / WebSocket flow | mitmproxy flow | - | - | Server address (`<host>:<port>` or `unknown`) and source IP recorded in E-6. |
 
 ### 6.4. Actions
@@ -416,7 +417,7 @@ The hooks of 1.4-N2 and 1.4-N3 are a second line of defence: with the enforced o
 | E-6 `request blocked: [<protocol>]<host>:<port> - non HTTP traffic not allowed - source: <source>` | ERROR | TCP, UDP or WebSocket flow started. `<host>:<port>` is `unknown` when the server address is not known. | Message content emptied or dropped. |
 | E-14 `unexpected error in the <hook> hook, rejecting: <exception repr>` | ERROR | Exception raised by a TCP, UDP or WebSocket hook (1.4-N4). | Message content emptied or dropped (message hooks); none further (start hooks). |
 | E-15 `failed to reject after an error in <hook>: <exception repr>` | ERROR | The action of 1.4-N4 raised an exception. | No further action. |
-| I-2 `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | INFO | Option overridden. `<value>` is the Python representation: `False` or `[]`. | Option set to the enforced value. |
+| I-2 `mitmproxy option <name> set to <value>, <reason>` | INFO | Option overridden. `<value>` is the Python representation: `False`, `[]` or `None`. `<reason>` is `streamed bodies are not inspected` for `stream_large_bodies`, `non HTTP traffic is not allowed` for the other options. | Option set to the enforced value. |
 
 ## 7. TSFI-2 Configuration File
 
@@ -536,7 +537,7 @@ At import of `mispguard.py` the TOE configures logging from `logging.yaml`; mitm
 | `--set config=<path>` | string | Path of a readable configuration file | `""` | Configuration file (TSFI-2). Empty or missing file: E-4, exit 1. Relative paths are resolved against the working directory. |
 | `-p` / `--listen-port` | integer | Any free port | mitmproxy default | Listening port. SFR-supporting, not evaluated by the TSF. |
 | `--certs <spec>` | string | `*=<pem file>` | mitmproxy generated CA | Certificate and key presented to the instances (OE.TLS). SFR-supporting. |
-| `--rawtcp`/`--no-rawtcp`, `--set websocket=`, `--tcp-hosts`, `--udp-hosts`, `--ignore-hosts`, `--allow-hosts` | various | Any | mitmproxy defaults | Overridden by the TSF at every `configure` (TSFI-1.4, I-2). |
+| `--rawtcp`/`--no-rawtcp`, `--set websocket=`, `--tcp-hosts`, `--set udp_hosts=`, `--ignore-hosts`, `--allow-hosts`, `--set stream_large_bodies=` | various | Any | mitmproxy defaults | Overridden by the TSF at every `configure` (TSFI-1.4, I-2). |
 | `-k` / `--ssl-insecure` | bool | Must not be set | `False` | Disables the verification of upstream certificates by mitmproxy. Not evaluated by the TSF; excluded from the evaluated configuration (OE.TLS). |
 | `logging.yaml` (working directory) | YAML file | Python `logging.config.dictConfig` schema | Delivered file | Read at import. Defines the handlers, levels and formats of TSFI-4. |
 | `config.schema.json` (working directory) | JSON file | Delivered file | - | Read at every load (2-L3). |
@@ -593,7 +594,7 @@ mitmproxy writes its own records (e.g. `Addon error: ...`, `server connection to
 | Id | Level | Template | Emitted when | TSFI |
 |-|-|-|-|-|
 | I-1 | INFO | `<config path> modified, reloading addon...` | Configuration file content changed (2-L10). | 2 |
-| I-2 | INFO | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` | Option overridden (1.4-N1). | 1.4, 3 |
+| I-2 | INFO | `mitmproxy option <name> set to <value>, <reason>` (`non HTTP traffic is not allowed`, or `streamed bodies are not inspected` for `stream_large_bodies`) | Option overridden (1.4-N1). | 1.4, 3 |
 | I-3 | INFO | `configuration loaded` | Successful load or reload. | 2 |
 | I-4 | INFO | `<loaded configuration as JSON>` | Immediately after I-3. | 2 |
 | I-5 | INFO | `MispGuard initialized` | After I-4, at every successful load **and reload**. | 2, 3 |

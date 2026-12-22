@@ -5,7 +5,7 @@
 | **Document** | Security Architecture (ADV_ARC.1) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-16 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Secure Initialisation
@@ -34,6 +34,7 @@ This is demonstrated by T-92 to T-94 of [ATE.md](ATE.md).
 - **Connections**: every upstream connection opened by mitmproxy is checked by the `server_connect` hook and refused unless its destination is a declared instance at its declared port, a declared feed host and port, or an allowlisted domain.
 - **Requests and responses**: every HTTP request and response is presented by mitmproxy to the `request` and `response` hooks. The hooks deny by default: a request that is not a declared feed request, an allowlisted request or an instance request passing every check is rejected, and any exception during the evaluation rejects the flow.
 - **Non HTTP traffic**: mitmproxy can relay traffic that it does not parse as HTTP (raw TCP inside a `CONNECT` tunnel, a protocol spoken first by the server, UDP, WebSockets after an upgrade, ignored hosts) without presenting it to the HTTP hooks. With mitmproxy 12.1.1 and its default options, raw bytes sent inside a `CONNECT` tunnel to a declared instance were relayed in both directions without any record of the TOE. The TOE therefore enforces the mitmproxy options `rawtcp=false`, `websocket=false` and empty `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` at every configuration, overriding the command line, so all the traffic is parsed as HTTP and presented to the hooks: non HTTP data is not relayed and a `101 Switching Protocols` response closes the connection. As a second line of defence, the TCP, UDP and WebSocket hooks record a `request blocked` audit record and drop the content of every message (`flow.kill()` does not stop these flows in mitmproxy 12.1.1). Unmodified MISP instances only use HTTP(S) through the proxy (A.UNMODIFIED_MISP), and the correctness of the HTTP parsing is a property of the mitmproxy version of the evaluated configuration (A.PLATFORM).
+- **Streamed bodies**: with the mitmproxy option `stream_large_bodies`, a request or response body above the threshold is relayed while it arrives, and the `request` and `response` hooks only run once it has been sent, with the content `None`. With mitmproxy 12.1.1 and `--set stream_large_bodies=1k`, a PUSH event and a PULL response carrying a blocked tag were delivered while the TOE recorded `request blocked: ... - empty message body`. The TOE therefore also enforces `stream_large_bodies=None` at every configuration, overriding the command line, so every body is buffered and evaluated before it is forwarded; the override is recorded as `mitmproxy option stream_large_bodies set to None, streamed bodies are not inspected`.
 
 ## 5. TLS Interception
 The MISP synchronization protocol and the fetching of a remote feed are carried over HTTPS. To evaluate the content, MISP Guard terminates the connection of the requesting instance and opens a separate connection towards the destination. As a consequence:

@@ -5,7 +5,7 @@
 | **Document** | Functional Specification (ADV_FSP.2) |
 | **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-22 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 This section describes the TSF interfaces (TSFI) and the behaviour of the TSF at those interfaces.
@@ -154,7 +154,7 @@ The identifiers of instances, feeds and compartments are lower case alphanumeric
 | `--certs *=<file>` | Certificate and private key presented to the MISP instances (environment, OE.TLS). |
 | `-p <port>` | Listening port of the proxy (environment). |
 
-The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation ([AGD_PRE.md](AGD_PRE.md)). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS). The mitmproxy options `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts` and `allow_hosts` are overridden by the TOE ([ADV_ARC.md](ADV_ARC.md) Section 4); each override is recorded as `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`. mitmproxy reloads `mispguard.py` when the file is modified while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`), so that no flow is forwarded without the addon if the modified file fails to load ([AGD_OPE.md](AGD_OPE.md) Section 3.1).
+The files `logging.yaml` and `config.schema.json` are read from the working directory, and the log file is written to `./logs/misp-guard.log` relative to it: MISP Guard must be started from the `src/` directory of the installation ([AGD_PRE.md](AGD_PRE.md)). The mitmproxy option `--ssl-insecure` (`-k`) disables the verification of the destination certificates and is excluded from the evaluated configuration (OE.TLS). The mitmproxy options `rawtcp`, `websocket`, `tcp_hosts`, `udp_hosts`, `ignore_hosts`, `allow_hosts` and `stream_large_bodies` are overridden by the TOE ([ADV_ARC.md](ADV_ARC.md) Section 4); each override is recorded as `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`, or `mitmproxy option stream_large_bodies set to None, streamed bodies are not inspected`. mitmproxy reloads `mispguard.py` when the file is modified while it runs; MISP Guard then stops mitmproxy (`MispGuard unloaded while mitmproxy is running, stopping mitmproxy; restart MISP Guard to resume the traffic`), so that no flow is forwarded without the addon if the modified file fails to load ([AGD_OPE.md](AGD_OPE.md) Section 3.1).
 
 ## 7. Errors (TSFI-1, TSFI-2)
 
@@ -195,7 +195,7 @@ The records are written in the format `<date> <time>,<ms> - <logger> - <level> -
 | Feed manifest entry removed | INFO | `event <uuid> removed from the <feed> feed manifest - <reason>`, `<n> of <m> events removed from the <feed> feed manifest` |
 | Feed signature or cache forwarded | INFO | `<feed> feed event signature response, passthrough`, `<feed> feed cache response, passthrough` |
 | Non HTTP traffic (TCP, UDP, WebSocket) | ERROR | `request blocked: [TCP\|UDP\|WebSocket]<host>:<port> - non HTTP traffic not allowed - source: <source>` |
-| mitmproxy option overridden | INFO | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed` |
+| mitmproxy option overridden | INFO | `mitmproxy option <name> set to <value>, non HTTP traffic is not allowed`; for `stream_large_bodies`: `mitmproxy option stream_large_bodies set to None, streamed bodies are not inspected` |
 | Sharing group with `all_orgs` server | WARNING | `sharing group server with all_orgs flag found, skip X-UserOrgUUID check` |
 
 `<source>` is the source IP address followed, for declared instances, by the instance identifier between parentheses. The records do not contain event content: they contain the paths (which may include event UUIDs), the reasons of the rejections (which may include tag names, attribute types and categories, object names, distribution levels and sharing group UUIDs), and the loaded configuration. Control characters are removed from every record.

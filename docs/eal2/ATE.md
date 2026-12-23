@@ -45,7 +45,7 @@ All tests pass on the evaluated revision; the complete output is in Section 6. T
 | — | No flow kept in memory after its processing ([ADV_ARC.md](ADV_ARC.md) Section 5) | `test_flow_checks_do_not_keep_flows_in_memory` |
 | — | Consistency of the test data: unique scenario names | `test_scenario_names_are_unique[*]` |
 
-The `--certs` option and the TLS interception are mitmproxy functions outside the TOE. `test_command_line_intercepts_tls[*]` shows them working with the TOE as configured in [AGD_PRE.md](AGD_PRE.md): the source is presented the interception certificate, the PUSH and PULL messages are evaluated after decryption, and nothing is relayed to a destination whose certificate mitmproxy cannot verify.
+The `--certs` option and the TLS interception are mitmproxy functions outside the TOE. `test_command_line_intercepts_tls[*]` shows them working with the TOE as configured in [AGD_PRE.md](AGD_PRE.md): the source is presented the interception certificate, the PUSH and PULL messages are evaluated after decryption, and no request is relayed to a destination whose certificate mitmproxy cannot verify (the destination server records every request it receives).
 
 ## 5. Independent Testing (ATE_IND.2)
 In this developer evaluation the tests were executed by the developer. An independent evaluator can reproduce them with the procedure of Section 2 on the delivered revision.
@@ -424,5 +424,5 @@ test/test_misp_guard.py::TestMispGuard::test_flow_not_allowed_by_any_check_is_re
     from crypt import crypt as _crypt
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================= 347 passed, 3 warnings in 11.38s =======================
+======================= 347 passed, 3 warnings in 13.63s =======================
 ```

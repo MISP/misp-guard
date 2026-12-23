@@ -81,7 +81,7 @@ $ git checkout v2.0
    ```
    $ git rev-parse v2.0:src
    ```
-   Expected value: `a430f4dec6415e4319e186de87cee0c653f1083d`.
+   Expected value: `caa089703702aaa6b83dfc08c4b0c19f925261aa`.
 2. The working tree must be clean and identical to the tag:
    ```
    $ git status --porcelain --untracked-files=no
@@ -105,7 +105,7 @@ $ git checkout v2.0
    ```
    Expected value: `[TO CONFIRM: commit of tag v2.0]`. In the revision of the tag itself this value cannot be recorded; steps 1 and 3 identify the TOE there.
 
-The line numbers of Section 6 are given for the `src/` tree `a430f4dec6415e4319e186de87cee0c653f1083d`. They remain valid at the tag `v2.0` if step 1 gives that tree; otherwise they must be refreshed (Section 6.3).
+The line numbers of Section 6 are given for the `src/` tree `caa089703702aaa6b83dfc08c4b0c19f925261aa`. They remain valid at the tag `v2.0` if step 1 gives that tree; otherwise they must be refreshed (Section 6.3).
 
 ## 4. Language and Coding Conventions
 
@@ -159,7 +159,7 @@ The indirect dependencies (e.g. those of mitmproxy) are listed with their hashes
 - A range starts at the `class` or `def` line (or at the decorator) and ends at the last line of the body, including the trailing comment lines that belong to it.
 - The constructors (`__init__`) are part of the module of their class; the module `MispGuard` spans the whole class, which contains the methods listed separately.
 - The module-level imports (lines 1-19) are not a module; they identify the third-party interfaces of Section 5.
-- Line numbers for the `src/` tree `a430f4dec6415e4319e186de87cee0c653f1083d`; valid at the tag `v2.0` if `git rev-parse v2.0:src` gives that tree, to be refreshed otherwise (Section 6.3).
+- Line numbers for the `src/` tree `caa089703702aaa6b83dfc08c4b0c19f925261aa`; valid at the tag `v2.0` if `git rev-parse v2.0:src` gives that tree, to be refreshed otherwise (Section 6.3).
 
 ### 6.2. Module Table
 

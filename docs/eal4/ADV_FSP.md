@@ -5,7 +5,7 @@
 | **Document** | Functional Specification (ADV_FSP.4) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Introduction
@@ -21,7 +21,7 @@ This document is the complete functional specification of MISP Guard v2.0, writt
 
 It also categorises each TSFI (Section 2) and traces every SFR element to the TSFIs (Section 10).
 
-The TSF is implemented in one module, `src/mispguard.py`. Every statement in this document has been checked against that module, against `src/config.schema.json` and against `src/logging.yaml` at the tag `v2.0`. Where a behaviour depends on mitmproxy (outside the TOE) and could not be determined from the TOE code alone, it is marked `[TO CONFIRM: ...]`.
+The TSF is implemented in one module, `src/mispguard.py`. Every statement in this document has been checked against that module, against `src/config.schema.json` and against `src/logging.yaml` at the tag `v2.0`. Where a behaviour depends on mitmproxy (outside the TOE), it was established from the source code of mitmproxy 12.1.1 or by running it, as stated in the description of the behaviour; no such behaviour remains unconfirmed.
 
 ### 1.2. Related Documents
 

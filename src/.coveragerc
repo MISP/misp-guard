@@ -1,6 +1,8 @@
 # Coverage of the TSF (src/mispguard.py) by the test suite, enforced by the
-# coverage job of .github/workflows/test.yml.
+# coverage job of .github/workflows/test.yml. Branch coverage is measured: the
+# threshold applies to the lines and branches together.
 [run]
+branch = true
 source = .
 omit =
     test/*

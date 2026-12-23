@@ -1,6 +1,9 @@
 import asyncio
+import datetime
+import http.client
 import http.server
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -8,6 +11,7 @@ import re
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -18,6 +22,10 @@ from logging.handlers import TimedRotatingFileHandler
 from typing import Optional
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from mitmproxy import connection
 from mitmproxy.http import Headers
 from mitmproxy.options import Options
@@ -3293,23 +3301,12 @@ class TestMispGuard:
         assert "MispGuard shutting down" in log
         assert "MispGuard unloaded while mitmproxy is running" not in log
 
-    def test_command_line_does_not_stream_bodies(self, tmp_path):
+    @staticmethod
+    def start_upstream(pull_body: bytes, tls: Optional[ssl.SSLContext] = None):
         """
-        G-17: with `--set stream_large_bodies` on the real command line, large
-        PUSH and PULL bodies are still buffered and inspected: an event with a
-        blocked tag is not relayed in either direction.
+        Starts a destination on 127.0.0.2 that answers a POST (PUSH) with 200
+        and records its body, and a GET (PULL) with `pull_body`.
         """
-        self.prepare_mitmdump(tmp_path)
-        event = {
-            "Event": {
-                "uuid": "11111111-1111-1111-1111-111111111111",
-                "info": "large event " + "x" * 5000,
-                "distribution": "1",
-                "Tag": [{"name": "tlp:red"}],
-                "Attribute": [],
-            }
-        }
-        body = json.dumps(event).encode()
         received = []
 
         class Upstream(http.server.BaseHTTPRequestHandler):
@@ -3327,16 +3324,22 @@ class TestMispGuard:
             def do_GET(self):
                 self.send_response(200)
                 self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(body)))
+                self.send_header("content-length", str(len(pull_body)))
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(pull_body)
 
-        # the source is the client address 127.0.0.1, the destination a
-        # second loopback address, both with `tlp:red` blocked
         upstream = http.server.HTTPServer(("127.0.0.2", 0), Upstream)
+        if tls is not None:
+            upstream.socket = tls.wrap_socket(upstream.socket, server_side=True)
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
-        upstream_port = upstream.server_address[1]
+        return upstream, received
 
+    @staticmethod
+    def write_sync_config(tmp_path, upstream_port: int) -> None:
+        """
+        The source is the client address 127.0.0.1, the destination the
+        upstream on 127.0.0.2, both with `tlp:red` blocked.
+        """
         with open("./test/test_config.json", "r") as f:
             config = json.load(f)
         source = dict(config["instances"]["instance_1_1"])
@@ -3355,6 +3358,27 @@ class TestMispGuard:
         }
         config["instances"] = {"source": source, "destination": destination}
         (tmp_path / "config.json").write_text(json.dumps(config))
+
+    def test_command_line_does_not_stream_bodies(self, tmp_path):
+        """
+        G-17: with `--set stream_large_bodies` on the real command line, large
+        PUSH and PULL bodies are still buffered and inspected: an event with a
+        blocked tag is not relayed in either direction.
+        """
+        self.prepare_mitmdump(tmp_path)
+        event = {
+            "Event": {
+                "uuid": "11111111-1111-1111-1111-111111111111",
+                "info": "large event " + "x" * 5000,
+                "distribution": "1",
+                "Tag": [{"name": "tlp:red"}],
+                "Attribute": [],
+            }
+        }
+        body = json.dumps(event).encode()
+        upstream, received = self.start_upstream(body)
+        upstream_port = upstream.server_address[1]
+        self.write_sync_config(tmp_path, upstream_port)
 
         port = self.free_port()
         process = self.start_mitmdump(tmp_path, port, "--set", "stream_large_bodies=1k")
@@ -3763,3 +3787,426 @@ class TestMispGuard:
         """
         names = [scenario["name"] for scenario in load()]
         assert len(names) == len(set(names))
+
+    @staticmethod
+    def issue_certificate(name: str, ca=None, ip: Optional[str] = None):
+        """
+        Returns a (key, certificate) pair: a CA certificate when `ca` is None,
+        else a server certificate for the address `ip` signed by `ca`.
+        """
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+        issuer_key, issuer = ca if ca else (key, None)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        builder = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer.subject if issuer else subject)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(
+                x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
+                critical=False,
+            )
+            .add_extension(
+                x509.AuthorityKeyIdentifier.from_issuer_public_key(
+                    issuer_key.public_key()
+                ),
+                critical=False,
+            )
+            .add_extension(
+                x509.BasicConstraints(ca=ca is None, path_length=None), critical=True
+            )
+            .add_extension(
+                x509.KeyUsage(
+                    digital_signature=True,
+                    content_commitment=False,
+                    key_encipherment=False,
+                    data_encipherment=False,
+                    key_agreement=False,
+                    key_cert_sign=ca is None,
+                    crl_sign=ca is None,
+                    encipher_only=False,
+                    decipher_only=False,
+                ),
+                critical=True,
+            )
+        )
+        if ca is not None:
+            builder = builder.add_extension(
+                x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]),
+                critical=False,
+            ).add_extension(
+                x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+                critical=False,
+            )
+        return key, builder.sign(issuer_key, hashes.SHA256())
+
+    @staticmethod
+    def pem(key=None, certificate=None) -> bytes:
+        data = b""
+        if key is not None:
+            data += key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        return data + certificate.public_bytes(serialization.Encoding.PEM)
+
+    @pytest.mark.parametrize("destination_trusted", [True, False])
+    def test_command_line_intercepts_tls(self, destination_trusted, tmp_path):
+        """
+        G-21 (TLS): the TOE started as in AGD_PRE.md, with an interception
+        certificate (`--certs *=cert.pem`) and the certificate of the
+        destination in the trust store of mitmproxy, terminates the TLS
+        connection of the source with the interception certificate, inspects
+        the decrypted PUSH and PULL messages and relays the compliant ones over
+        a verified TLS connection. When the destination certificate is not
+        trusted, nothing is relayed.
+        """
+        self.prepare_mitmdump(tmp_path)
+        interception_ca = self.issue_certificate("MISP Guard interception CA")
+        interception = self.issue_certificate(
+            "MISP Guard", interception_ca, "127.0.0.2"
+        )
+        destination_ca = self.issue_certificate("Destination CA")
+        destination = self.issue_certificate("Destination", destination_ca, "127.0.0.2")
+        (tmp_path / "cert.pem").write_bytes(self.pem(*interception))
+        (tmp_path / "destination-ca.pem").write_bytes(self.pem(None, destination_ca[1]))
+        (tmp_path / "destination.pem").write_bytes(self.pem(*destination))
+        (tmp_path / "interception-ca.pem").write_bytes(
+            self.pem(None, interception_ca[1])
+        )
+
+        blocked = {
+            "Event": {
+                "uuid": "22222222-2222-2222-2222-222222222222",
+                "info": "blocked event",
+                "distribution": "1",
+                "Tag": [{"name": "tlp:red"}],
+                "Attribute": [],
+            }
+        }
+        compliant = {
+            "Event": {
+                "uuid": "33333333-3333-3333-3333-333333333333",
+                "info": "compliant event",
+                "distribution": "1",
+                "Tag": [{"name": "tlp:green"}],
+                "Attribute": [],
+            }
+        }
+        upstream_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        upstream_tls.load_cert_chain(tmp_path / "destination.pem")
+        upstream, received = self.start_upstream(
+            json.dumps(blocked).encode(), upstream_tls
+        )
+        upstream_port = upstream.server_address[1]
+        self.write_sync_config(tmp_path, upstream_port)
+
+        options = ["--certs", "*=%s" % (tmp_path / "cert.pem")]
+        if destination_trusted:
+            options += [
+                "--set",
+                "ssl_verify_upstream_trusted_ca=%s" % (tmp_path / "destination-ca.pem"),
+            ]
+        port = self.free_port()
+        process = self.start_mitmdump(tmp_path, port, *options)
+
+        # the source trusts the interception certificate only
+        source_tls = ssl.create_default_context(
+            cafile=str(tmp_path / "interception-ca.pem")
+        )
+
+        def send(method: str, path: str, event: Optional[dict] = None):
+            connection = http.client.HTTPSConnection(
+                "127.0.0.1", port, context=source_tls, timeout=10
+            )
+            connection.set_tunnel("127.0.0.2", upstream_port)
+            try:
+                connection.connect()
+                peer = connection.sock.getpeercert(binary_form=True)
+                connection.request(
+                    method,
+                    path,
+                    body=json.dumps(event).encode() if event else None,
+                    headers={"Content-Type": "application/json"},
+                )
+                response = connection.getresponse()
+                response.read()
+                return response.status, peer
+            finally:
+                connection.close()
+
+        try:
+            status, peer = send("POST", "/events/add", blocked)
+            assert status == 403
+            assert peer == interception[1].public_bytes(serialization.Encoding.DER)
+
+            status, _ = send("POST", "/events/add", compliant)
+            assert status == (200 if destination_trusted else 502)
+
+            status, _ = send("GET", "/events/view/" + blocked["Event"]["uuid"])
+            assert status == (403 if destination_trusted else 502)
+        finally:
+            process.send_signal(signal.SIGINT)
+            process.wait(timeout=30)
+            upstream.shutdown()
+            upstream.server_close()
+
+        assert received == (
+            [json.dumps(compliant).encode()] if destination_trusted else []
+        )
+        log = (tmp_path / "logs" / "misp-guard.log").read_text()
+        assert (
+            "request blocked: [POST]/events/add - event has blocked tag: tlp:red" in log
+        )
+        if destination_trusted:
+            assert (
+                "request blocked: [GET]/events/view/%s - event has blocked tag: tlp:red"
+                % blocked["Event"]["uuid"]
+                in log
+            )
+
+    @pytest.mark.parametrize(
+        "hook, target, method, exception, reason",
+        [
+            (
+                "request",
+                "feed",
+                "enrich_feed_flow",
+                RuntimeError,
+                "unexpected error, rejecting request",
+            ),
+            (
+                "request",
+                "allowlist",
+                "src_instance_is_allowed",
+                RuntimeError,
+                "unexpected error, rejecting request",
+            ),
+            (
+                "response",
+                "feed",
+                "enrich_feed_flow",
+                RuntimeError,
+                "unexpected error, rejecting response",
+            ),
+            (
+                "response",
+                "feed",
+                "enrich_feed_flow",
+                mispguard.ForbiddenException,
+                "injected",
+            ),
+            (
+                "response",
+                "instance",
+                "enrich_flow",
+                mispguard.ForbiddenException,
+                "injected",
+            ),
+            (
+                "response",
+                "allowlist",
+                "src_instance_is_allowed",
+                RuntimeError,
+                "unexpected error, rejecting response",
+            ),
+        ],
+        ids=[
+            "request-feed",
+            "request-allowlist",
+            "response-feed",
+            "response-feed-forbidden",
+            "response-instance-forbidden",
+            "response-allowlist",
+        ],
+    )
+    def test_error_in_the_evaluation_rejects_the_flow(
+        self, hook, target, method, exception, reason, caplog
+    ):
+        """
+        An exception raised while a flow is evaluated is caught by the
+        `except` clauses of the `request` and `response` hooks and rejects the
+        flow (before the `fail_closed` decorator is reached).
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        def broken(*args, **kwargs):
+            raise exception("injected")
+
+        setattr(mg, method, broken)
+        if target == "feed":
+            flow = self.feed_flow("/doc/misp/feed-osint/manifest.json")
+        elif target == "instance":
+            flow = self.http_flow("instance1-comp1.com", self.EVENT_VIEW_PATH)
+        else:
+            flow = self.http_flow("www.dan.me.uk", "/torlist/?exit", src="10.0.0.1")
+            assert flow.request.url == "http://www.dan.me.uk:443/torlist/?exit"
+        getattr(mg, hook)(flow)
+
+        self.assert_blocked(flow, caplog, reason)
+        assert "unexpected error in the %s hook" % hook not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_compliant_analyst_data_at_every_level_is_allowed(self, caplog):
+        """
+        Notes, opinions and relationships that comply with the rules, attached
+        to the event, to an attribute and to an object, are all checked and do
+        not block the event.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        def analyst_data(fixture: str, kind: str) -> list:
+            items = self.fixture(fixture)["Event"][kind]
+            for item in items:
+                item["distribution"] = "1"
+            return items
+
+        analyst = {
+            "Note": analyst_data("test_event_note_blocked_distribution.json", "Note"),
+            "Opinion": analyst_data(
+                "test_event_opinion_blocked_distribution.json", "Opinion"
+            ),
+            "Relationship": analyst_data(
+                "test_event_relationship_blocked_distribution.json", "Relationship"
+            ),
+        }
+        event = self.fixture("test_event_non-blocked.json")
+        attribute = event["Event"]["Attribute"][0]
+        obj = {
+            "id": "1",
+            "name": "domain-ip",
+            "uuid": "5d3e4b64-6c1d-4d4b-9f47-0d2f0e8b1a01",
+            "distribution": "1",
+            "sharing_group_id": "0",
+            "Attribute": [dict(attribute, uuid="5d3e4b64-6c1d-4d4b-9f47-0d2f0e8b1a02")],
+        }
+        event["Event"]["Object"] = [obj]
+        for element in (event["Event"], attribute, obj):
+            element.update(json.loads(json.dumps(analyst)))
+
+        flow = self.http_flow(
+            "instance1-comp1.com", self.EVENT_VIEW_PATH, response=event
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "servers, allowed",
+        [
+            ([False], False),
+            ([False, True], True),
+        ],
+    )
+    async def test_pull_XUserOrgUUID_servers_without_all_orgs(
+        self, servers, allowed, caplog
+    ):
+        """
+        G-09: a sharing group server without the `all_orgs` flag does not
+        include the organisation, the next servers are still examined.
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        event = self.fixture("test_event_xuserorguuid-blocked_sharing_group.json")
+        event["Event"]["SharingGroup"]["SharingGroupServer"] = [
+            {"all_orgs": all_orgs, "server_id": str(i), "sharing_group_id": "1"}
+            for i, all_orgs in enumerate(servers)
+        ]
+        flow = self.http_flow(
+            "instance1-comp1.com",
+            self.EVENT_VIEW_PATH,
+            response=event,
+            response_headers={"X-UserOrgUUID": "8b9661a3-8544-4f8d-94be-cd7ebe87e922"},
+        )
+        self.evaluate(mg, flow)
+
+        if allowed:
+            self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+        else:
+            self.assert_blocked(
+                flow,
+                caplog,
+                "user with organisation uuid: 8b9661a3-8544-4f8d-94be-cd7ebe87e922 "
+                "(X-UserOrgUUID) not in sharing group",
+            )
+
+    @pytest.mark.asyncio
+    async def test_pull_sightings_with_invalid_body_is_blocked(self, caplog):
+        """G-10: a PULL of sightings whose response body is not JSON."""
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        flow = self.http_flow(
+            "instance1-comp4.com",
+            "/sightings/restSearch/event",
+            method="POST",
+            src="10.0.0.1",
+            response=b"not json",
+        )
+        self.evaluate(mg, flow)
+
+        self.assert_blocked(flow, caplog, "Expecting value: line 1 column 1 (char 0)")
+
+    @pytest.mark.parametrize(
+        "getter",
+        [
+            "get_feed_manifest_from_message",
+            "get_shadow_attributes_from_message",
+            "get_galaxy_cluster_from_message",
+        ],
+    )
+    def test_streamed_message_body_is_rejected(self, getter):
+        """
+        G-17: a message whose body was streamed has no content, its rules
+        cannot be checked (only reachable if the body is streamed).
+        """
+        mg = self.load_mispguard()
+        message = tutils.tresp()
+        message.content = None
+
+        with pytest.raises(Exception, match="empty message body"):
+            getattr(mg, getter)(message)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "tags, reason",
+        [
+            (["tlp:amber"], None),
+            (["type:osint"], "event is missing required taxonomy: tlp"),
+        ],
+    )
+    async def test_required_taxonomy_without_allowed_tags(
+        self, tags, reason, caplog, tmp_path
+    ):
+        """
+        A required taxonomy without an `allowed_tags` entry accepts every tag
+        of that taxonomy, but the event still needs one.
+        """
+        caplog.set_level("INFO")
+
+        def mutate(config):
+            for instance in config["instances"].values():
+                instance["taxonomies_rules"]["required_taxonomies"] = ["tlp"]
+                instance["taxonomies_rules"]["allowed_tags"] = {}
+
+        mg = self.load_mispguard_with(tmp_path, mutate)
+        event = self.fixture("test_event_non-blocked.json")
+        event["Event"]["Tag"] = [{"name": tag} for tag in tags]
+        flow = self.http_flow(
+            "instance1-comp1.com", self.EVENT_VIEW_PATH, response=event
+        )
+        self.evaluate(mg, flow)
+
+        if reason is None:
+            self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
+        else:
+            self.assert_blocked(flow, caplog, reason)

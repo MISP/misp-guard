@@ -24,6 +24,7 @@ loggers:
   root:
     level: INFO
     handlers: [console, file]
-watchdog:
-  level: ERROR
-  propagate: no
+  # file system watcher of the configuration file: only its warnings and
+  # errors are recorded
+  watchdog:
+    level: WARNING

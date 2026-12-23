@@ -1,5 +1,5 @@
 {
-    "$schema": "http://json-schema.org/draft-07/schema",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "required": [
         "allowlist",
@@ -14,17 +14,21 @@
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "format": "url"
+                        "format": "uri"
                     }
                 },
                 "domains": {
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "format": "domain"
+                        "format": "hostname"
                     }
                 }
-            }
+            },
+            "required": [
+                "urls",
+                "domains"
+            ]
         },
         "compartments_rules": {
             "type": "object",
@@ -39,9 +43,13 @@
                                 "pattern": "^[a-z0-9_]+$"
                             }
                         }
-                    }
+                    },
+                    "additionalProperties": false
                 }
-            }
+            },
+            "required": [
+                "can_reach"
+            ]
         },
         "instances": {
             "type": "object",
@@ -84,7 +92,7 @@
                         "allow_sightings": {
                             "type": "boolean",
                             "default": false,
-                            "description": "Allows the sightings synchronization towards this instance, [POST]/sightings/bulkSaveSightings/[UUID] and [POST]/sightings/restSearch/event requests."
+                            "description": "Allows the sightings synchronization towards this instance, [POST]/sightings/bulkSaveSightings/[UUID], [POST]/sightings/restSearch/event and [POST]/sightings/filterSightingUuidsForPush/[UUID] requests."
                         },
                         "taxonomies_rules": {
                             "type": "object",
@@ -100,15 +108,13 @@
                                 },
                                 "allowed_tags": {
                                     "type": "object",
-                                    "patternProperties": {
-                                        "^[a-z0-9_]+$": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "string",
-                                                "examples": [
-                                                    "tlp:clear"
-                                                ]
-                                            }
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "examples": [
+                                                "tlp:clear"
+                                            ]
                                         }
                                     }
                                 },
@@ -121,7 +127,13 @@
                                         ]
                                     }
                                 }
-                            }
+                            },
+                            "required": [
+                                "required_taxonomies",
+                                "allowed_tags",
+                                "blocked_tags"
+                            ],
+                            "additionalProperties": false
                         },
                         "blocked_distribution_levels": {
                             "type": "array",
@@ -186,7 +198,8 @@
                         "blocked_object_types"
                     ]
                 }
-            }
+            },
+            "additionalProperties": false
         },
         "feeds": {
             "type": "object",
@@ -225,15 +238,13 @@
                                 },
                                 "allowed_tags": {
                                     "type": "object",
-                                    "patternProperties": {
-                                        "^[a-z0-9_]+$": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "string",
-                                                "examples": [
-                                                    "tlp:clear"
-                                                ]
-                                            }
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "examples": [
+                                                "tlp:clear"
+                                            ]
                                         }
                                     }
                                 },
@@ -246,7 +257,13 @@
                                         ]
                                     }
                                 }
-                            }
+                            },
+                            "required": [
+                                "required_taxonomies",
+                                "allowed_tags",
+                                "blocked_tags"
+                            ],
+                            "additionalProperties": false
                         },
                         "blocked_distribution_levels": {
                             "type": "array",
@@ -308,7 +325,8 @@
                         "blocked_object_types"
                     ]
                 }
-            }
+            },
+            "additionalProperties": false
         }
     }
 }

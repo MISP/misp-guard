@@ -1,0 +1,7 @@
+# Test and lint tools, pinned. requirements-dev.txt is generated from this file with
+# the runtime dependencies, see its header.
+-r requirements.in
+pytest==8.4.1
+pytest-asyncio==1.0.0
+pytest-cov==7.1.0
+ruff==0.17.7

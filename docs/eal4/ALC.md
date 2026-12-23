@@ -130,7 +130,7 @@ The development environment consists of the workstations of the developers, the 
 | Third party code | Dependencies only installed from the locked hashes; dependency updates reviewed as changes of CI-5/CI-6. |
 | Flaw reports | Confidential handling of unpublished vulnerabilities (Section 7). |
 
-The evaluator can verify these measures during a site visit or through evidence provided by CIRCL [TO CONFIRM: approach agreed with the ITSEF].
+The evaluator can verify these measures during a site visit or through evidence provided by CIRCL.
 
 ## 5. Life-Cycle Definition (ALC_LCD.1)
 

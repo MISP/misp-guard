@@ -555,6 +555,9 @@ class MispGuard:
                 logger.error(ex)
                 return self.forbidden(flow, "unexpected error, rejecting request")
 
+            # fail closed: a flow that no check allowed is rejected
+            return self.forbidden(flow, "not allowed, rejecting request")
+
     @fail_closed
     def response(self, flow: http.HTTPFlow) -> None:
         if flow.metadata.get("mispguard_blocked"):
@@ -594,6 +597,9 @@ class MispGuard:
             except Exception as ex:
                 logger.error(ex)
                 return self.forbidden(flow, "unexpected error, rejecting response")
+
+            # fail closed: a flow that no check allowed is rejected
+            return self.forbidden(flow, "not allowed, rejecting response")
         else:
             try:
                 if self.src_instance_is_allowed(flow):
@@ -607,6 +613,9 @@ class MispGuard:
             except Exception as ex:
                 logger.error(ex)
                 return self.forbidden(flow, "unexpected error, rejecting response")
+
+            # fail closed: a flow that no check allowed is rejected
+            return self.forbidden(flow, "not allowed, rejecting response")
 
     def url_is_allowed(self, flow: http.HTTPFlow) -> bool:
         if flow.request.url in self.config["allowlist"]["urls"]:
@@ -883,6 +892,9 @@ class MispGuard:
                 return self.forbidden(flow, str(ex))
 
             return self.process_event(rules, event, flow)
+
+        # fail closed: every allowed feed endpoint is handled above
+        return self.forbidden(flow, "unexpected feed response, rejecting response")
 
     def process_feed_manifest(
         self, rules: dict, manifest: dict, flow: MISPHTTPFlow

@@ -4210,3 +4210,48 @@ class TestMispGuard:
             self.assert_allowed(flow, caplog, "20.0.0.2 (instance_2_2)")
         else:
             self.assert_blocked(flow, caplog, reason)
+
+    @pytest.mark.parametrize(
+        "hook, target, reason",
+        [
+            ("request", "allowlist", "not allowed, rejecting request"),
+            ("response", "allowlist", "not allowed, rejecting response"),
+            ("response", "instance", "not allowed, rejecting response"),
+            ("response", "feed", "unexpected feed response, rejecting response"),
+        ],
+    )
+    def test_flow_not_allowed_by_any_check_is_rejected(
+        self, hook, target, reason, caplog
+    ):
+        """
+        Fail closed: when a check answers false instead of raising, or a feed
+        response is of no known kind, the hook rejects the flow instead of
+        returning without a decision (which would forward it).
+        """
+        caplog.set_level("INFO")
+        mg = self.load_mispguard()
+
+        if target == "feed":
+            enrich_feed_flow = mg.enrich_feed_flow
+
+            def unknown_kind(flow, feed):
+                flow = enrich_feed_flow(flow, feed)
+                flow.is_feed_manifest = flow.is_feed_event = False
+                flow.is_feed_event_signature = flow.is_feed_cache = False
+                return flow
+
+            mg.enrich_feed_flow = unknown_kind
+            flow = self.feed_flow(
+                "/doc/misp/feed-osint/manifest.json",
+                "./test/fixtures/test_feed_manifest.json",
+            )
+        elif target == "instance":
+            mg.can_reach_compartment = lambda flow: False
+            flow = self.http_flow("instance1-comp1.com", self.EVENT_VIEW_PATH)
+        else:
+            mg.src_instance_is_allowed = lambda flow: False
+            flow = self.http_flow("www.dan.me.uk", "/torlist/?exit", src="10.0.0.1")
+        getattr(mg, hook)(flow)
+
+        self.assert_blocked(flow, caplog, reason)
+        assert "allowed: [" not in caplog.text

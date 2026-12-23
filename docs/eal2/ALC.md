@@ -5,14 +5,14 @@
 | **Document** | Life-Cycle Support (ALC_CMC.2, ALC_CMS.2, ALC_DEL.1) |
 | **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Configuration Management Capabilities (ALC_CMC.2)
 - The TOE is developed in the Git repository https://github.com/MISP/misp-guard. Every change is a commit, and changes are integrated through pull requests in the `main` branch.
 - Each release is uniquely identified by a signed annotated tag (`vX.Y` or `vX.Y.Z`) and the corresponding commit. The TOE of this evaluation is identified by the tag `v2.0`.
 - The version of the evaluation documents and the TOE version they cover are stated in their header, and the document is part of the tagged revision.
-- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.12 and 3.13, with the dependencies and test tools locked in `src/requirements-dev.txt`, and a coverage job that fails when the line coverage of `src/mispguard.py` is below 85 %. The repository rules require reviewed pull requests and signed commits.
+- The automated tests are executed by the continuous integration on every push and pull request, on Python 3.12 and 3.13, with the dependencies and test tools locked in `src/requirements-dev.txt`, and a coverage job that fails when the coverage of `src/mispguard.py`, lines and branches together, is below 85 %. The repository rules require reviewed pull requests and signed commits.
 
 ## 2. Configuration Management Scope (ALC_CMS.2)
 

@@ -22,7 +22,7 @@
 
 ### 1.2. TOE Reference
 
-MISP Guard v2.0, identified by the signed tag `v2.0` of the repository https://github.com/MISP/misp-guard. The content of the TOE is identified independently of the commit by the Git tree of its `src/` directory, `2092de2e94e6be5ced7a37033d98f257d2bc43fb` (`git rev-parse v2.0:src`), and by the SHA-256 hashes of the TSF files ([ADV_IMP.md](ADV_IMP.md) Section 3.2). The commit of the tag cannot be recorded in the tagged revision itself; it is recorded in the evaluation documents after the tag ([ALC.md](ALC.md) Section 1.7) ([TO CONFIRM: commit of tag `v2.0`]). If the TOE version submitted for certification differs (for example after the refactoring of the TSF into modules), this reference, Section 3.1 and the evidence of `docs/eal4/` are updated before the evaluation starts.
+MISP Guard v2.0, identified by the signed tag `v2.0` of the repository https://github.com/MISP/misp-guard. The content of the TOE is identified independently of the commit by the Git tree of its `src/` directory, `a430f4dec6415e4319e186de87cee0c653f1083d` (`git rev-parse v2.0:src`), and by the SHA-256 hashes of the TSF files ([ADV_IMP.md](ADV_IMP.md) Section 3.2). The commit of the tag cannot be recorded in the tagged revision itself; it is recorded in the evaluation documents after the tag ([ALC.md](ALC.md) Section 1.7) ([TO CONFIRM: commit of tag `v2.0`]). If the TOE version submitted for certification differs (for example after the refactoring of the TSF into modules), this reference, Section 3.1 and the evidence of `docs/eal4/` are updated before the evaluation starts.
 
 ### 1.3. Background
 

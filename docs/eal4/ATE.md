@@ -86,7 +86,7 @@ The unit tests exercise the **real** TSF: each test instantiates the `MispGuard`
   - the forwarded content where the TSF modifies or must preserve it (feed manifest sanitisation, `Content-Length` consistency, signature and cache passthrough, TCP/UDP content dropped, WebSocket message dropped);
   - the audit records, captured with pytest's `caplog` fixture at level `INFO` (or `DEBUG` for T-49) and matched as substrings;
   - the configuration state of the addon (`mg.config`, `mg.watched_dir`, `ctx.options`).
-- The fail-secure handling of unexpected errors is tested by fault injection: T-21 replaces `get_feed` on the addon instance by a function raising `KeyError`, and T-22 empties the loaded configuration (`mg.config = {}`), so that an exception escapes the evaluation inside the hook and the `fail_closed` decorator has to reject the flow. T-114 replaces in turn `enrich_feed_flow`, `enrich_flow` and `src_instance_is_allowed` by a function raising, so that each `except` clause inside the `request` and `response` hooks has to reject the flow.
+- The fail-secure handling of unexpected errors is tested by fault injection: T-21 replaces `get_feed` on the addon instance by a function raising `KeyError`, and T-22 empties the loaded configuration (`mg.config = {}`), so that an exception escapes the evaluation inside the hook and the `fail_closed` decorator has to reject the flow. T-114 replaces in turn `enrich_feed_flow`, `enrich_flow` and `src_instance_is_allowed` by a function raising, so that each `except` clause inside the `request` and `response` hooks has to reject the flow. T-120 makes `src_instance_is_allowed` and `can_reach_compartment` answer `False`, and `enrich_feed_flow` produce a feed flow of no known kind, so that the hooks have to reject a flow that no check allowed.
 - The PULL and PUSH content rules are tested by two data driven tests (`test_rules_pull`, `test_rules_push`) parametrized from `src/test/test_pull_scenarios.json` (39 scenarios) and `src/test/test_push_scenarios.json` (68 scenarios). Each scenario gives `name`, `method`, `host`, `port`, `url`, `client` (`ip`, `port`), `fixture_file`, `expected_status_code` and `expected_logs`. For PULL the fixture is the response body; for PUSH it is the request body. The MISP messages used as fixtures are in `src/test/fixtures/` (68 files, all referenced by at least one test).
 - The unit tests use no network access, MISP instance, database or TLS interception: they test the logic of the TSF. The integration tests use only local processes and loopback connections, without MISP instance or database. The behaviour of mitmproxy itself (TLS, HTTP parsing, invocation of the hooks) is outside the TOE: the integration tests show the TOE working with it on the real command line, but they do not test mitmproxy; see Section 7.3 for the integration tests recommended for ATE_IND.2 with MISP instances.
 
@@ -151,11 +151,11 @@ $ .venv/bin/python -m pytest -p no:cacheprovider --cov   # coverage, see src/.co
 
 `-p no:cacheprovider` prevents pytest from writing its cache into the source tree; it does not alter the tests. The test run also writes the audit records to `src/logs/misp-guard.log` through the file handler of `logging.yaml`.
 
-The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: the jobs `tests (3.12)` and `tests (3.13)` install `src/requirements-dev.txt` and run `pytest -v` from `src/`; the job `coverage` runs the suite with `pytest --cov` on Python 3.12 and fails when the coverage of `src/mispguard.py`, lines and branches together, is below the threshold of `src/.coveragerc` (85 %). The three checks are required by the repository rules ([ALC.md](ALC.md) Section 1.5). For the `src/` tree `2092de2e94e6be5ced7a37033d98f257d2bc43fb` of the release candidate ([ALC.md](ALC.md) Section 1.7), the continuous integration run on commit `6690719` passed on both versions: `tests (3.12)` on Python 3.12.16, 343 passed, 3 warnings; `tests (3.13)` on Python 3.13.18, 343 passed, 2 warnings (the `crypt` deprecation warning of `passlib` does not occur on Python 3.13); `coverage` 99.26 % (https://github.com/MISP/misp-guard/actions/runs/51316576668). No local run was performed on Python 3.13. [TO CONFIRM: the CI results for the commit tagged `v2.0`.]
+The continuous integration workflow `.github/workflows/test.yml` runs the same suite on every push and pull request, on `ubuntu-latest` with Python 3.12 and 3.13: the jobs `tests (3.12)` and `tests (3.13)` install `src/requirements-dev.txt` and run `pytest -v` from `src/`; the job `coverage` runs the suite with `pytest --cov` on Python 3.12 and fails when the coverage of `src/mispguard.py`, lines and branches together, is below the threshold of `src/.coveragerc` (85 %). The three checks are required by the repository rules ([ALC.md](ALC.md) Section 1.5). For the `src/` tree `a430f4dec6415e4319e186de87cee0c653f1083d` of the release candidate ([ALC.md](ALC.md) Section 1.7), the continuous integration run on commit `36db30c` passed on both versions: `tests (3.12)` on Python 3.12.16, 347 passed, 3 warnings; `tests (3.13)` on Python 3.13.18, 347 passed, 2 warnings (the `crypt` deprecation warning of `passlib` does not occur on Python 3.13); `coverage` 99.59 % (https://github.com/MISP/misp-guard/actions/runs/51319624970). No local run was performed on Python 3.13. [TO CONFIRM: the CI results for the commit tagged `v2.0`.]
 
 ### 2.4. Ordering Dependencies
 
-There are none. Every test creates its own `MispGuard` instance and loads the configuration itself (`load_mispguard()` or an explicit `taddons.context`); no state is shared between tests. The autouse fixture `mispguard_addons` stops and joins the configuration file watcher of every addon created through the fixture after each test (otherwise the watchers would accumulate for the whole session and exhaust the inotify instances of the user). The scenario tests call `caplog.clear()` before loading the addon. The tests that write files (T-23, T-57, T-61, T-90 to T-99, T-112, T-113, T-119) write only to the pytest `tmp_path` directory; the fault injection of T-21, T-22, T-94, T-104 to T-107 and T-114 only alters the addon instance, the flow or the event loop created by the test; T-100 adds a handler to the logger of the TSF and removes it. The tests can therefore be run in any order, individually or in parallel processes.
+There are none. Every test creates its own `MispGuard` instance and loads the configuration itself (`load_mispguard()` or an explicit `taddons.context`); no state is shared between tests. The autouse fixture `mispguard_addons` stops and joins the configuration file watcher of every addon created through the fixture after each test (otherwise the watchers would accumulate for the whole session and exhaust the inotify instances of the user). The scenario tests call `caplog.clear()` before loading the addon. The tests that write files (T-23, T-57, T-61, T-90 to T-99, T-112, T-113, T-119) write only to the pytest `tmp_path` directory; the fault injection of T-21, T-22, T-94, T-104 to T-107, T-114 and T-120 only alters the addon instance, the flow or the event loop created by the test; T-100 adds a handler to the logger of the TSF and removes it. The tests can therefore be run in any order, individually or in parallel processes.
 
 The only state shared by the session is created when the TOE module is first imported: importing `mispguard.py` configures logging from `logging.yaml` and instantiates the module-level `addons = [MispGuard()]`, whose (unscheduled) watcher thread is not stopped by the fixture. No test reads or modifies that instance, so it has no effect on the results.
 
@@ -314,7 +314,9 @@ In the column *Expected result* the quoted strings are audit records asserted as
 | T-118 | `test_streamed_message_body_is_rejected` | 3 | 1.2, 1.4 | A message without content (streamed body) cannot be parsed. | `get_feed_manifest_from_message`, `get_shadow_attributes_from_message`, `get_galaxy_cluster_from_message` on a message whose content is `None`. | Exception `empty message body`. |
 | T-119 | `test_required_taxonomy_without_allowed_tags` | 2 | 1.1 | A required taxonomy without `allowed_tags` entry accepts every tag of the taxonomy, but the event needs one. | Every instance requiring `tlp` with `allowed_tags: {}`; PULL of an event tagged `tlp:amber`, or `type:osint`. | `200` with the allowed records; `403` with `event is missing required taxonomy: tlp`. |
 
-Total: 119 test functions, 343 test cases.
+| T-120 | `test_flow_not_allowed_by_any_check_is_rejected` | 4 | 1.1, 1.2, 4 | Fail closed: a flow that no check allowed or rejected is rejected instead of being forwarded. | Fault injection: `src_instance_is_allowed` returning `False` (allowlisted URL from 10.0.0.1, `request` and `response`); `can_reach_compartment` returning `False` (instance flow, `response`); `enrich_feed_flow` producing a feed flow that is neither a manifest, an event, a signature nor a cache file (`200` manifest response). | `403`, `Forbidden`, `text/plain`; `RB<path> - not allowed, rejecting request` / `... rejecting response`, or `RB<path> - unexpected feed response, rejecting response`; no `allowed` record. |
+
+Total: 120 test functions, 347 test cases.
 
 ### 3.3. Data Driven Scenario Families
 
@@ -351,7 +353,7 @@ The observations made on the test suite during the analysis are resolved; they a
 | O-05 | The allowed scenarios asserted only the status code; the `request allowed` / `response allowed` records were only asserted on a feed flow and an allowlisted flow. | Resolved: T-50 and T-51 assert the allowed records of every allowed scenario (`assert_scenario_records`), as do T-65 to T-75 and the other new allowed flow tests. |
 | O-06 | The records captured with `caplog` are not formatted by the `SafeFormatter` of the TSF, no test observed the removal of the control characters. | Resolved: T-100 formats the records of a flow with the `SafeFormatter`, T-101 tests `sanitize_log_input`, T-102 asserts that the handlers of `logging.yaml` use the `SafeFormatter`. |
 | O-07 | The line coverage was not measured. | Resolved: `pytest-cov` is part of the locked test tools and the `coverage` job of the continuous integration enforces a minimum coverage of 85 %. The code coverage is a complement to, not a substitute for, the coverage analysis of Section 5. |
-| O-08 | The branch coverage was not measured. Measured, it showed `except` clauses of the `request` and `response` hooks that no test reached, and branches of the rules that were only taken with blocked content (analyst data, sharing group servers, required taxonomies without allowed tags). | Resolved: `branch = true` in `src/.coveragerc`, the threshold applies to the lines and branches together; T-114 to T-119 added. On 2026-12-23 the suite covers 99.3 % of `src/mispguard.py` (854 of 858 statements, 359 of 364 branches). The remaining ones are analysed below. |
+| O-08 | The branch coverage was not measured. Measured, it showed `except` clauses of the `request` and `response` hooks that no test reached, and branches of the rules that were only taken with blocked content (analyst data, sharing group servers, required taxonomies without allowed tags). | Resolved: `branch = true` in `src/.coveragerc`, the threshold applies to the lines and branches together; T-114 to T-119 added. The branch coverage also showed four places where a hook could return without a decision, which mitmproxy treats as forwarding the flow, if a check answered false instead of raising or a feed response was of no known kind: they were not reachable, but the TSF now rejects the flow there (RSN-14 to RSN-16 of ADV_FSP.md), tested by T-120. On 2026-12-23 the suite covers 99.6 % of `src/mispguard.py` (858 of 862 statements, 363 of 364 branches). The remaining ones are analysed below. |
 
 The statements and branches of `src/mispguard.py` not executed by the suite (`coverage report` of Section 4), none of which is reachable from a flow:
 
@@ -359,29 +361,26 @@ The statements and branches of `src/mispguard.py` not executed by the suite (`co
 |-|-|-|
 | 39->38 | Module level set-up of the formatters of the root handlers | The branch skipping a handler without a `logging.Formatter`; `logging.yaml` gives a formatter to every handler (T-102). |
 | 406-407 | `stop_proxy_if_unloaded`: `ctx.master` not available | Only without a running mitmproxy master; in `mitmdump` the master exists while the addon is loaded. |
-| 546->exit, 599->exit | `request` and `response`, allowlisted flow: `if self.src_instance_is_allowed(flow)` false | `src_instance_is_allowed` returns `True` or raises `ForbiddenException`, it never returns a false value. |
-| 586->exit | `response`, instance flow: `if self.can_reach_compartment(flow) and self.can_reach_dst_host_port(flow)` false | Both functions return `True` or raise `ForbiddenException`. |
-| 879->exit | `process_feed_response`: a `200` response that is neither a manifest, an event, a signature nor a cache file | Every feed endpoint allowed by `is_allowed_feed_endpoint` is one of these four kinds. |
-| 1056-1057 | `process_sightings`: `except ForbiddenException` | The `try` block only returns `None`, no exception can be raised in it. |
+| 1068-1069 | `process_sightings`: `except ForbiddenException` | The `try` block only returns `None`, no exception can be raised in it. |
 
 ## 4. Actual Results (ATE_FUN.1)
 
 | Item | Value |
 |-|-|
 | Date of execution | 2026-12-23 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `6690719` (clean working tree for `src/`), `src/` tree `2092de2e94e6be5ced7a37033d98f257d2bc43fb`, the tree of the release candidate ([ALC.md](ALC.md) Section 1.7) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `36db30c` (clean working tree for `src/`), `src/` tree `a430f4dec6415e4319e186de87cee0c653f1083d`, the tree of the release candidate ([ALC.md](ALC.md) Section 1.7) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
 | Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), pytest-cov 7.1.0, mitmproxy 12.1.1; test tools installed from `src/requirements-dev.txt` |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
-| Collected | 343 test cases (119 test functions) |
-| Passed | 343 |
+| Collected | 347 test cases (120 test functions) |
+| Passed | 347 |
 | Failed / errors / skipped | 0 / 0 / 0 |
 | Warnings | 3 `DeprecationWarning` from third party packages (`pyasn1` `tagMap`/`typeMap`; `passlib` use of the `crypt` module), unrelated to the TSF |
-| Duration | 10.93 s |
+| Duration | 11.38 s |
 
 Summary line of the run:
 
 ```
-======================= 343 passed, 3 warnings in 10.93s =======================
+======================= 347 passed, 3 warnings in 11.38s =======================
 ```
 
 Actual results per test:
@@ -391,7 +390,7 @@ Actual results per test:
 | T-01 to T-49 | 67 | As in Section 3.2 | All PASSED |
 | T-50 `test_rules_pull` | 39 | As in Appendix A.1 | All PASSED |
 | T-51 `test_rules_push` | 68 | As in Appendix A.2 | All PASSED |
-| T-52 to T-119 | 169 | As in Section 3.2 | All PASSED |
+| T-52 to T-120 | 173 | As in Section 3.2 | All PASSED |
 
 Since every assertion holds, the actual result of each test case is identical to its expected result. For each release, the complete verbose output of the run (one line per test case) and the coverage report are archived in the repository under `docs/eal4/evidence/<version>/` ([evidence/README.md](evidence/README.md)), together with the identifiers of the GitHub Actions runs of the workflows `test` and `lint` on the same commit (Python 3.12 and 3.13). The output for `v2.0` is produced on the release candidate.
 
@@ -409,8 +408,8 @@ For each TSFI, the parameters, actions, results and error messages described in 
 
 | TSFI | Tests | Behaviours analysed | Covered | Partial | Gap |
 |-|-|-|-|-|-|
-| TSFI-1.1 Instance HTTP flows | T-01 to T-17, T-21, T-45, T-50 to T-54, T-63, T-65 to T-78, T-80 to T-83, T-96, T-99, T-108, T-113 to T-117, T-119 | 57 | 57 | 0 | 0 |
-| TSFI-1.2 Feed HTTP flows | T-21, T-25 to T-48, T-58, T-59, T-79, T-84 to T-87, T-110, T-114, T-118 | 27 | 27 | 0 | 0 |
+| TSFI-1.1 Instance HTTP flows | T-01 to T-17, T-21, T-45, T-50 to T-54, T-63, T-65 to T-78, T-80 to T-83, T-96, T-99, T-108, T-113 to T-117, T-119, T-120 | 57 | 57 | 0 | 0 |
+| TSFI-1.2 Feed HTTP flows | T-21, T-25 to T-48, T-58, T-59, T-79, T-84 to T-87, T-110, T-114, T-118, T-120 | 27 | 27 | 0 | 0 |
 | TSFI-1.3 Upstream connections | T-22, T-49, T-88 | 7 | 7 | 0 | 0 |
 | TSFI-1.4 Non-HTTP traffic | T-18 to T-20, T-89, T-103 to T-107, T-112, T-118 | 9 | 9 | 0 | 0 |
 | TSFI-2 Configuration file | T-23, T-55 to T-57, T-61, T-90 to T-96 | 16 | 16 | 0 | 0 |
@@ -499,7 +498,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested an
 |-|-|-|-|
 | 48 | `invalid JSON body` (pulled event that is not JSON) | T-13 | Covered |
 | 49 | `empty message body`, `empty request body`, `` no `Event` property in request body ``; non JSON body on the PUSH, galaxy, sightings and analyst data endpoints | T-76 to T-78, T-117 (sightings PULL) | Covered |
-| 50 | Inner catch of the processing (`request`/`response` bodies): `unexpected error, rejecting request` / `unexpected error, rejecting response` for a malformed message (the same reason text is asserted by T-21, but produced by `reject_after_error`, not by this path) (e.g. attribute without `type`, galaxy cluster without `distribution`, non JSON `/events/index` body) | T-80, T-81, T-68 (non JSON index body); T-114 (each `except` clause of the `request` and `response` hooks, by fault injection, `ForbiddenException` and other exceptions) | Covered |
+| 50 | Inner catch of the processing (`request`/`response` bodies): `unexpected error, rejecting request` / `unexpected error, rejecting response` for a malformed message (the same reason text is asserted by T-21, but produced by `reject_after_error`, not by this path) (e.g. attribute without `type`, galaxy cluster without `distribution`, non JSON `/events/index` body) | T-80, T-81, T-68 (non JSON index body); T-114 (each `except` clause of the `request` and `response` hooks, by fault injection, `ForbiddenException` and other exceptions); no decision made by the checks: `not allowed, rejecting request` / `... rejecting response` (T-120) | Covered |
 | 55 | Exception escaping the `request` or `response` hook (`fail_closed`): `unexpected error in the <hook> hook, rejecting: <repr>`, then `request blocked: [METHOD]PATH - unexpected error, rejecting request\|response - source: <source>` (`reject_after_error` calls `forbidden`), flow rejected with `403` | T-21 (fault injection; source suffix not asserted) | Covered |
 
 **Allowlists**
@@ -543,7 +542,7 @@ The counts are those of the rows of Sections 5.3 to 5.8. Every TSFI is tested an
 | 24 | JSON manifest that is not an object rejected: `invalid feed manifest body` | T-79 | Covered |
 | 25 | Feed event without `Event` property or empty body rejected | T-110 | Covered |
 | 26 | Feed rule set distinct from the instance rule sets | T-30, T-33 (feed_2 rules applied, not those of instance_1_1), T-84 (feed selected by its url) | Covered |
-| 27 | Exception escaping the hook rejects the flow (`fail_closed`); the fault of T-21 is injected in `get_feed`, the first step of both the feed and the instance processing; an error inside the feed processing is rejected by the `except` clauses of the hooks (`unexpected error, rejecting request` / `... rejecting response`, or the reason of a `ForbiddenException`) | T-21; T-114 | Covered |
+| 27 | Exception escaping the hook rejects the flow (`fail_closed`); the fault of T-21 is injected in `get_feed`, the first step of both the feed and the instance processing; an error inside the feed processing is rejected by the `except` clauses of the hooks (`unexpected error, rejecting request` / `... rejecting response`, or the reason of a `ForbiddenException`); a `200` response of no known kind is rejected with `unexpected feed response, rejecting response` | T-21; T-114; T-120 | Covered |
 
 ### 5.5. TSFI-1.3 Upstream Connections
 
@@ -681,7 +680,7 @@ No coverage gap remains. The gaps found by the first analysis of the test suite 
 | G-24 | 4 | Source suffix for an undeclared source and for non HTTP flows. | T-82, T-103 |
 | G-25 | 4 | Record format, levels, file destination, rotation settings, `SafeFormatter` on the handlers of `logging.yaml`. | T-102, T-109 |
 | G-26 | 1.4, 4 | `fail_closed` on the `tcp_*`, `udp_*` and `websocket_*` hooks; failure of the fail-secure action itself. | T-104 to T-107 |
-| G-27 | 1.1, 1.2, 1.4 | Branches found by the branch coverage (O-08): the `except` clauses inside the `request` and `response` hooks; compliant analyst data attached to an attribute or an object; a sharing group server without `all_orgs`; a non JSON sightings PULL; a message without content for the manifest, shadow attribute and galaxy cluster parsers; a required taxonomy without `allowed_tags` entry. | T-114 to T-119 |
+| G-27 | 1.1, 1.2, 1.4 | Branches found by the branch coverage (O-08): the `except` clauses inside the `request` and `response` hooks; the rejection of a flow that no check allowed; compliant analyst data attached to an attribute or an object; a sharing group server without `all_orgs`; a non JSON sightings PULL; a message without content for the manifest, shadow attribute and galaxy cluster parsers; a required taxonomy without `allowed_tags` entry. | T-114 to T-120 |
 
 The partially covered behaviours of the first analysis are covered by stronger assertions: body and `Content-Type` of the `403` response (`assert_blocked`), `HEAD` passthrough with its allowed records (T-67), reason of T-28, letter case on instance flows (T-108), option records (T-89), start-up failures (T-55, T-56) and allowed records of the scenarios (T-50, T-51).
 
@@ -701,6 +700,7 @@ For each subsystem of ADV_TDS.md, the SFR-enforcing behaviour and the interactio
 | `response` dispatch, same order | T-09, T-11, T-13, T-25 to T-38, T-46 to T-48, T-50 to T-54 | Covered |
 | `response` skips the `403` set by the TSF on a rejected request | T-63 | Covered |
 | Default deny: a flow not matching any allowed path is rejected (`rejecting non allowed ...`) | T-03, T-06, T-39, T-42, T-43 | Covered |
+| Fail closed when no check made a decision (`not allowed, rejecting ...`, `unexpected feed response, rejecting response`) | T-120 | Covered |
 | `fail_closed` on `request` and `response`: an exception escaping the hook is recorded and the flow rejected with `403` and a `request blocked` record (`reject_after_error` calling `forbidden` of SS-7) | T-21 | Covered |
 | `fail_closed` on `server_connect`: connection refused | T-22 | Covered |
 | `fail_closed` on `tcp_*`, `udp_*`, `websocket_*`; failure of `reject_after_error` itself | T-104 to T-107 | Covered |
@@ -837,7 +837,7 @@ The tests recommended by the first analysis (R-01 to R-24) are part of the suite
 | R-22 | G-25 | T-102, T-109 |
 | R-23 | Partial rows | `assert_blocked` (body and `Content-Type`), T-67 (`HEAD`), T-108 (letter case) |
 | R-24 | G-26 | T-104 to T-107 |
-| R-25 | G-27, O-08 | T-114 to T-119; branch coverage measured |
+| R-25 | G-27, O-08 | T-114 to T-120; branch coverage measured |
 
 The line and branch coverage is measured and enforced (O-07, O-08); the statements and branches not executed are analysed in Section 3.4.
 

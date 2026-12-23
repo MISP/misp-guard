@@ -96,7 +96,7 @@ The `response` hook is also invoked by mitmproxy when the `request` hook has set
 |-|-|-|
 | 1.1-Q1 | Look for a declared feed matching the request (Section 4.4, 1.2-Q1). If one matches, the request is handled by TSFI-1.2 and the following actions are not performed. | R2 precedence |
 | 1.1-Q2 | Compare `flow.request.url` with `allowlist.urls`; on a match record I-9. Only if it does not match, compare `flow.request.host` with `allowlist.domains`; on a match record I-10. Both comparisons are exact and case sensitive. These comparisons are outside the exception handling of 1.1-Q13; an exception raised here is handled by 1.1-Q14. | FDP_IFF.1.4 |
-| 1.1-Q3 | **Allowlisted request**: if the source IP address is not a key of the host mapping, reject with RSN-1. Otherwise record I-7 and I-17 (`request allowed`, with the declared source instance) and forward the request. No other action is performed. | R1, FDP_IFF.1.4, FAU_GEN.1 |
+| 1.1-Q3 | **Allowlisted request**: if the source IP address is not a key of the host mapping, reject with RSN-1. Otherwise record I-7 and I-17 (`request allowed`, with the declared source instance) and forward the request. No other action is performed. If no decision was made, reject with RSN-14 (not expected: the checks either allow or raise; it prevents the hook from returning without a decision, which mitmproxy would treat as forwarding the flow). | R1, FDP_IFF.1.4, FAU_GEN.1 |
 | 1.1-Q4 | **Non allowlisted request**: resolve the source instance from the source IP address; if absent, reject with RSN-1. | R1 |
 | 1.1-Q5 | Resolve the destination instance from the destination host; if absent, reject with RSN-2. | R3 |
 | 1.1-Q6 | Read the `compartment_id` of the source and destination instances, and classify the message by its path (Section 3.5.2). | - |
@@ -116,8 +116,8 @@ The `response` hook is also invoked by mitmproxy when the `request` hook has set
 | 1.1-S0 | **Rejected request**: if the TSF rejected the request (any TSFI-1.1 or TSFI-1.2 flow), the response is the `403` set by the TSF; it is forwarded to the client without evaluation and without a further record, the rejection being already recorded. | FAU_GEN.1 |
 | 1.1-S1 | Look for a declared feed (as 1.1-Q1); on a match the response is handled by TSFI-1.2. | - |
 | 1.1-S2 | Allowlist comparison (as 1.1-Q2, records I-9 / I-10 again). | FDP_IFF.1.4 |
-| 1.1-S3 | **Allowlisted**: if the source IP address is not declared, reject with RSN-1; otherwise record I-8 and I-17 (`response allowed`) and forward the response unaltered. | R1, FDP_IFF.1.4, FAU_GEN.1 |
-| 1.1-S4 | **Non allowlisted**: repeat 1.1-Q4 to 1.1-Q8 (source, destination, classification, compartment, port). The endpoint is not re-evaluated at this stage. | R1, R3 |
+| 1.1-S3 | **Allowlisted**: if the source IP address is not declared, reject with RSN-1; otherwise record I-8 and I-17 (`response allowed`) and forward the response unaltered. If no decision was made, reject with RSN-15 (not expected: the checks either allow or raise; it prevents the hook from returning without a decision, which mitmproxy would treat as forwarding the flow). | R1, FDP_IFF.1.4, FAU_GEN.1 |
+| 1.1-S4 | **Non allowlisted**: repeat 1.1-Q4 to 1.1-Q8 (source, destination, classification, compartment, port). The endpoint is not re-evaluated at this stage. If neither check rejects nor allows, reject with RSN-15 (not expected: the checks either allow or raise; it prevents the hook from returning without a decision, which mitmproxy would treat as forwarding the flow). | R1, R3 |
 | 1.1-S5 | Evaluate the response content according to the classification (Section 3.5.3, response column), in this order: `[HEAD]` event passthrough; PULL event (`X-UserOrgUUID` handling included); shadow attributes; galaxy cluster view; PULL sightings; PULL analyst data. A rule match rejects the response with the reason of the rule. | R5 |
 | 1.1-S6 | If the response was not rejected, and the flow was not rejected earlier by the TSF, record I-17 (`response allowed`) and forward it. | FAU_GEN.1 |
 | 1.1-S7 | Exception handling as 1.1-Q13, with RSN-19 for unexpected errors. | FPT_FLS.1 |
@@ -248,6 +248,9 @@ Every rejection at TSFI-1.1 and TSFI-1.2, including those of the hook level fail
 | RSN-11 | `{'minimal': 1, 'published': 1} is required for /galaxy_clusters/restSearch requests` | Same for `[POST]/galaxy_clusters/restSearch`. | 1.1 |
 | RSN-12 | `invalid feed manifest body` | Feed manifest that is valid JSON but not a JSON object. | 1.2 |
 | RSN-13 | `unexpected feed response status code <code>` | Feed response status code in the range 201 to 299. | 1.2 |
+| RSN-14 | `not allowed, rejecting request` | Allowlisted request for which no check made a decision (fail closed, 1.1-Q3; not expected). | 1.1 |
+| RSN-15 | `not allowed, rejecting response` | Response for which no check made a decision (fail closed, 1.1-S3, 1.1-S4; not expected). | 1.1 |
+| RSN-16 | `unexpected feed response, rejecting response` | `200` feed response of an allowed endpoint that is neither a manifest, an event, an event signature nor a cache file (fail closed, 1.2-S7; not expected). | 1.2 |
 | RSN-18 | `unexpected error, rejecting request` | Any exception other than `ForbiddenException` at the request stage (e.g. missing property, unexpected structure, configuration key absent): preceded by E-7 holding the exception text. Also any exception escaping the `request` hook (1.1-Q14): preceded by E-14. | 1.1, 1.2 |
 | RSN-19 | `unexpected error, rejecting response` | Same at the response stage; preceded by E-7, or by E-14 when the exception escapes the `response` hook (1.1-S8). | 1.1, 1.2 |
 | RSN-30 | `event has blocked tag: <tag>` | Event tag in `blocked_tags`. | 1.1, 1.2 |
@@ -331,7 +334,7 @@ All patterns are anchored with `$`; a query string makes the request not match. 
 | 1.2-S4 | Feed event signature: record I-13 and forward unaltered. | - |
 | 1.2-S5 | Feed cache: record I-14 and forward unaltered. | - |
 | 1.2-S6 | Feed manifest: parse the body (RSN-5, RSN-6, RSN-12). For each entry, evaluate the event rules (1) to (7) of Section 3.5.4 on `{"Event": <metadata>}` with the rule set of the feed. An entry raising a rule match is removed and I-15 is recorded. If at least one entry was removed, record I-16 and replace the response body with the JSON serialisation of the remaining entries; otherwise the body is left unchanged. Any exception other than a rule match rejects the whole response with RSN-19. | R5, FDP_IFF.1.3 |
-| 1.2-S7 | Feed event: parse the body (RSN-5, RSN-6, RSN-7) and evaluate it with the complete event rules of Section 3.5.4 and the rule set of the feed. No `X-UserOrgUUID` check is performed for feeds. | R5 |
+| 1.2-S7 | Feed event: parse the body (RSN-5, RSN-6, RSN-7) and evaluate it with the complete event rules of Section 3.5.4 and the rule set of the feed. No `X-UserOrgUUID` check is performed for feeds. A `200` response of an allowed endpoint that is none of the kinds of 1.2-S4 to 1.2-S7 is rejected with RSN-16 (not expected: every allowed feed endpoint is of one of these kinds). | R5 |
 | 1.2-S8 | If the response was not rejected, and the flow was not rejected earlier by the TSF, record I-17 (`response allowed`) and forward it. | FAU_GEN.1 |
 | 1.2-S9 | Exception handling as 1.1-S7, and hook level fail closed as 1.1-S8 (E-14). | FPT_FLS.1 |
 
@@ -663,7 +666,7 @@ The records contain no event content other than: the paths (which may include UU
 | FMT_SMF.1.1 | TSFI-2, TSFI-3 | 2-L3 to 2-L10. |
 | FPT_FLS.1.1 configuration at start-up | TSFI-2, TSFI-3 | 2-L2, 2-L7, 3-B4 (E-2, E-4, exit 1). |
 | FPT_FLS.1.1 configuration at reload | TSFI-2 | 2-L2, 2-L7, 2-L10 (E-1, E-3, E-17, E-18). |
-| FPT_FLS.1.1 message failures | TSFI-1.1, TSFI-1.2 | 1.1-Q13, 1.1-S7, 1.2-Q6, 1.2-S9 (E-7, RSN-18, RSN-19). |
+| FPT_FLS.1.1 message failures | TSFI-1.1, TSFI-1.2 | 1.1-Q13, 1.1-S7, 1.2-Q6, 1.2-S9 (E-7, RSN-18, RSN-19); no decision: 1.1-Q3, 1.1-S3, 1.1-S4, 1.2-S7 (RSN-14 to RSN-16). |
 | FPT_FLS.1.1 unexpected errors in a hook | TSFI-1.1, TSFI-1.2, TSFI-1.3, TSFI-1.4 | 1.1-Q14, 1.1-S8, 1.3-C5, 1.4-N4 (E-14, E-15). |
 | FPT_FLS.1.1 addon unloaded while running | TSFI-3 | 3-B6 (E-16). |
 

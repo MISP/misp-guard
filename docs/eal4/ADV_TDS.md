@@ -5,7 +5,7 @@
 | **Document name** | TOE Design (ADV_TDS.3 Basic modular design) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL |
 
 ## 1. Introduction
@@ -448,7 +448,7 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 **SFR-related behaviour.**
 1. **Feed branch.** `feed = get_feed(flow)`. If `feed` is not `None`, within a `try` block: `flow = enrich_feed_flow(flow, feed)` (R1); if `is_allowed_feed_endpoint(flow)` (R2), `process_feed_request(flow)` then `allowed(flow, "request")` and return. Otherwise, after the block: ERROR record `rejecting non allowed feed request to <path>` and `forbidden(flow)` (reason `endpoint not allowed`).
 2. **Instance branch.** Else, if neither `url_is_allowed(flow)` nor `domain_is_allowed(flow)` (evaluated in that order, short-circuit), within a `try` block: `flow = enrich_flow(flow)` (R1, destination); if `can_reach_compartment(flow)` and `can_reach_dst_host_port(flow)` (R3) and (`is_allowed_endpoint(method, path)` or `is_allowed_conditional_endpoint(flow)`) (R4), then `process_request(flow)` (R4 parameters, R5) and `allowed(flow, "request")`, and return. Otherwise, after the block: ERROR record `rejecting non allowed request to <path>` and `forbidden(flow)`.
-3. **Allowlist branch.** Else (allowlisted url or domain), within a `try` block: if `src_instance_is_allowed(flow)` (R1), INFO record `request from allowed url - skipping further processing` and `allowed(flow, "request")`; the request is forwarded without the evaluation of R3 to R5 (FDP_IFF.1.4).
+3. **Allowlist branch.** Else (allowlisted url or domain), within a `try` block: if `src_instance_is_allowed(flow)` (R1), INFO record `request from allowed url - skipping further processing` and `allowed(flow, "request")`; the request is forwarded without the evaluation of R3 to R5 (FDP_IFF.1.4). Otherwise, after the block: `forbidden(flow, "not allowed, rejecting request")` (fail closed; `src_instance_is_allowed` returns `True` or raises, so this is not expected).
 4. **Exceptions.** In each `try` block, a `ForbiddenException` is logged at ERROR and leads to `forbidden(flow, <exception message>)`; any other `Exception` is logged at ERROR and leads to `forbidden(flow, "unexpected error, rejecting request")`.
 5. When `process_request` rejects the flow itself (through `forbidden`), it returns normally; the subsequent `allowed` call does not write a record because `forbidden` has set the `mispguard_blocked` flag.
 
@@ -466,8 +466,8 @@ The url allowlist (`allowlist.urls`) is not consulted: a connection to the host 
 **SFR-related behaviour.**
 0. **Rejected requests.** If the flow carries the `mispguard_blocked` metadata flag, the response is the `403` set by the TOE when it rejected the request (mitmproxy invokes the `response` hook for it): return without evaluation and without record, the rejection being already recorded.
 1. **Feed branch.** As in `request`, with `process_feed_response(flow)` and `allowed(flow, "response")`; a non mediated endpoint gives `rejecting non allowed feed response from <path>` and `forbidden(flow)`.
-2. **Instance branch.** If the flow is not allowlisted: `flow = enrich_flow(flow)`; if `can_reach_compartment(flow)` and `can_reach_dst_host_port(flow)`, `process_response(flow)` and `allowed(flow, "response")`. R4 is not re-evaluated at the response stage (it was evaluated on the request). As both checks either return `True` or raise `ForbiddenException`, there is no other outcome than processing or rejection.
-3. **Allowlist branch.** `src_instance_is_allowed(flow)`, INFO record `response from allowed url - skipping further processing` and `allowed(flow, "response")`; the response is forwarded without the evaluation of R5.
+2. **Instance branch.** If the flow is not allowlisted: `flow = enrich_flow(flow)`; if `can_reach_compartment(flow)` and `can_reach_dst_host_port(flow)`, `process_response(flow)` and `allowed(flow, "response")`. R4 is not re-evaluated at the response stage (it was evaluated on the request). Both checks either return `True` or raise `ForbiddenException`; should neither happen, the hook does not return without a decision: after the block, `forbidden(flow, "not allowed, rejecting response")` (fail closed).
+3. **Allowlist branch.** `src_instance_is_allowed(flow)`, INFO record `response from allowed url - skipping further processing` and `allowed(flow, "response")`; the response is forwarded without the evaluation of R5. Otherwise, after the block: `forbidden(flow, "not allowed, rejecting response")` (fail closed, not expected).
 4. **Exceptions.** As in `request`, with the reason `unexpected error, rejecting response`.
 
 #### 6.1.7. `tcp_start`
@@ -932,6 +932,7 @@ Other responses (e.g. responses to push requests, `/events/index`, `/galaxy_clus
 5. `rules = get_feed_rules(flow)`.
 6. `is_feed_manifest`: parse with `get_feed_manifest_from_message` (on error, `forbidden`); `process_feed_manifest(rules, manifest, flow)`.
 7. `is_feed_event`: parse with `get_event_from_message` (on error, `forbidden`); `process_event(rules, event, flow)`.
+8. Otherwise: `forbidden(flow, "unexpected feed response, rejecting response")` (fail closed; every endpoint allowed by `is_allowed_feed_endpoint` is of one of the kinds above, so this is not expected).
 
 #### 6.5.5. `process_feed_manifest`
 

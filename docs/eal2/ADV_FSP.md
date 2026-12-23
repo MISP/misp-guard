@@ -5,7 +5,7 @@
 | **Document** | Functional Specification (ADV_FSP.2) |
 | **Evaluation** | [Common Criteria EAL 2 Evaluation](README.md), document version 2.0 |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 This section describes the TSF interfaces (TSFI) and the behaviour of the TSF at those interfaces.
@@ -172,6 +172,7 @@ Every rejection results in a `403 Forbidden` response and in an audit record `re
 | Message cannot be parsed | `empty message body`, `empty request body`, `invalid JSON body`, `no Event property in request body`, `invalid feed manifest body` |
 | Unexpected feed status | `unexpected feed response status code <code>` |
 | Unexpected error | `unexpected error, rejecting request` / `unexpected error, rejecting response` |
+| No check made a decision (fail closed, not expected: the checks either allow or reject) | `not allowed, rejecting request` / `not allowed, rejecting response` / `unexpected feed response, rejecting response` |
 | Unexpected error escaping a hook (preceded by `unexpected error in the <hook> hook, rejecting: <error>`; for `server_connect` the connection is refused and no `request blocked` record is produced) | `unexpected error, rejecting request` / `unexpected error, rejecting response` |
 | Content rule matched | `event has blocked tag: <tag>`, `event is missing required taxonomies`, `<entity> is missing required taxonomy: <taxonomy>`, `<entity> has a non-allowed tag of required taxonomy <taxonomy>: <tag>`, `event has blocked distribution level: <level>`, `event has blocked sharing group uuid: <uuid>`, `event report has blocked distribution level: <level>`, `attribute is missing required taxonomies`, `attribute with a blocked tag: <tag>`, `attribute with a blocked distribution level: <level>`, `attribute with a blocked sharing group uuid: <uuid>`, `attribute with a blocked type: <type>`, `attribute with a blocked category: <category>`, `object with a blocked distribution level: <level>`, `object with a blocked sharing group uuid: <uuid>`, `object with a blocked type: <name>`, `galaxy cluster has blocked distribution level: <level>`, `analyst data has blocked distribution level: <level>`, `user with organisation uuid: <uuid> (X-UserOrgUUID) not in sharing group` |
 

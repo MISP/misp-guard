@@ -5,7 +5,7 @@
 | **Document** | Life-Cycle Support (ALC_CMC.4, ALC_CMS.4, ALC_DEL.1, ALC_DVS.1, ALC_LCD.1, ALC_TAT.1, ALC_FLR.2) |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 This document describes the life-cycle of MISP Guard: configuration management (ALC_CMC.4, ALC_CMS.4), delivery (ALC_DEL.1), development security (ALC_DVS.1), life-cycle model (ALC_LCD.1), tools and techniques (ALC_TAT.1) and flaw remediation (ALC_FLR.2). It distinguishes the procedures **in place**, verifiable in the repository, from the procedures **to be put in place** before the evaluation; the latter are marked as such and summarised in Section 8. Statements that only the developer organisation can confirm are marked `[TO CONFIRM: ...]`.
@@ -16,7 +16,7 @@ This document describes the life-cycle of MISP Guard: configuration management (
 The configuration management (CM) system is Git, with the repository https://github.com/MISP/misp-guard hosted on GitHub as the reference repository. GitHub also provides the pull requests (change review records), the continuous integration (GitHub Actions) and the code scanning (CodeQL). Security flaws are tracked in the internal issue tracker of CIRCL (Section 7).
 
 ### 1.2. Unique Identification
-- **TOE**: each release is identified by a signed annotated tag `vX.Y` or `vX.Y.Z` and the commit it points to. The evaluated TOE is MISP Guard v2.0, tag `v2.0` ([TO CONFIRM: commit of tag `v2.0`]).
+- **TOE**: each release is identified by a signed annotated tag `vX.Y` or `vX.Y.Z` and the commit it points to. The evaluated TOE is MISP Guard v2.0, tag `v2.0`, whose `src/` tree is `2ed0537b1e432ee02a288d15a267e926e2606c6b` ([TO CONFIRM: commit of tag `v2.0`], recorded after the tag, Section 1.7).
 - **Configuration items**: each configuration item (Section 2) is identified by its path in the repository and the commit of the tag; Git identifies the content of every file by its hash, so two different contents cannot have the same identification.
 - **Evidence**: each document of `docs/eal4/` states its version and date in its header and is identified, like the TOE, by its path and the commit.
 - **Dependencies**: each third party package is identified by its name, version and the SHA-256 hashes of its distribution files in `src/requirements.txt`.
@@ -25,7 +25,7 @@ The configuration management (CM) system is Git, with the repository https://git
 1. All changes to configuration items are made in a branch and integrated in `main` through a pull request; direct pushes to `main` are not allowed (see Section 1.5 for the enforcement).
 2. The pull request states the purpose of the change and references the issue or the flaw it addresses.
 3. The pull request is accepted according to the acceptance procedure of Section 1.4.
-4. A release is prepared by updating the version references (documents, release notes), running the acceptance procedure on the release commit, and creating a tag signed with the release key (Section 3).
+4. A release is prepared by updating the version references (documents, release notes), running the acceptance procedure on the release commit, and creating a tag signed with the release key (Sections 1.7 and 3).
 5. The dependencies are only changed by editing `src/requirements.in` and regenerating `src/requirements.txt` with the command recorded in its header; the change of a dependency is a change of a configuration item and follows the same procedure.
 6. The evaluation evidence is updated in the same pull request as the change of the TSF that affects it.
 
@@ -70,6 +70,16 @@ The automated measures (branch rules, required reviews and checks) ensure that o
 - The pull requests record the review, the approvals and the results of the continuous integration.
 - The signed tags record the releases and their approval by the release manager.
 - These records are kept for the lifetime of the repository. The Git history is mirrored to CIRCL's internal Forgejo instance and backed up on CIRCL infrastructure; the pull requests, reviews and comments are only kept by GitHub, and a scheduled export of them (e.g. a GitHub migration archive) is to be added to the backup (Section 8).
+
+### 1.7. Identification of a Release in the Evidence
+A commit cannot contain its own hash: the commit of a release tag is therefore never written in the tagged revision. A release is identified in the evidence as follows:
+1. Before the tag, the evidence records the Git tree of `src/` (`git rev-parse HEAD:src`) and the SHA-256 hashes of the TSF files ([ADV_IMP.md](ADV_IMP.md) Section 3.2). They depend only on the content of the files, not on the commit nor on `docs/`, so they stay valid when the pull request is squash-merged, as long as `src/` is unchanged. For v2.0: `2ed0537b1e432ee02a288d15a267e926e2606c6b`.
+2. After the merge into `main`, `git rev-parse main:src` must give the recorded tree. The acceptance procedure of a release (Section 1.4) runs on that commit: tests on every supported Python version, coverage, and the test evidence archived under `docs/eal4/evidence/<version>/`, which refers to the tree.
+3. The tag is created on that commit and signed with the release key (`git tag -s v2.0 -m "MISP Guard v2.0"`); the `release-tags` ruleset prevents it from being moved or deleted (Section 1.5).
+4. A follow-up commit on `main` records the commit of the tag in the evidence (this document Section 1.2, [ST.md](ST.md) Section 1.2, [ADV_IMP.md](ADV_IMP.md) Section 3.2) and the links to the continuous integration runs of that commit. It does not change the guidance (README, AGD), whose delivered version is the one of the tag.
+5. That commit may be tagged with a signed tag `v2.0-eval-<n>`, identifying the version of the evaluation documents delivered to the ITSEF independently of the TOE tag; each later revision of the documents gets the next `<n>`.
+
+In the revision of the tag, the documents therefore still mark the commit of the tag as `[TO CONFIRM: ...]`; the TOE is identified there by its tag, the tree of `src/` and the hashes.
 
 ## 2. Configuration Management Scope (ALC_CMS.4)
 
@@ -190,5 +200,5 @@ The users are informed of the corrective actions through the security advisories
 | `.github/CODEOWNERS` merged into `main`. | 1.5 |
 | Write access only through the team `misp-guard-maintainers`, admin role limited; list of its members for the ITSEF. | 1.5 |
 | Scheduled export of the pull requests, reviews and comments into the CIRCL backup. | 1.6 |
-| Commit of the tag `v2.0`; publication of the release key fingerprint on the CIRCL website. | 1.2, 3 |
+| Commit of the tag `v2.0` recorded by the follow-up commit after the tag; publication of the release key fingerprint on the CIRCL website. | 1.2, 1.7, 3 |
 | Evidence of the development security measures for the ITSEF; release key on a hardware token (recommended). | 4 |

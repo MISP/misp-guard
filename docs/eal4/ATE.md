@@ -5,7 +5,7 @@
 | **Document** | Test Documentation (ATE_FUN.1, ATE_COV.2, ATE_DPT.1) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL |
 
 ## Table of Contents
@@ -344,7 +344,7 @@ The observations made on the test suite during the analysis are resolved; they a
 | Item | Value |
 |-|-|
 | Date of execution | 2026-12-22 |
-| Revision | Branch `docs/cc-evaluation-v1.5`, commit `04195cb` (clean working tree for `src/`) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
+| Revision | Branch `docs/cc-evaluation-v1.5`, commit `04195cb` (clean working tree for `src/`), `src/` tree `2ed0537b1e432ee02a288d15a267e926e2606c6b`, the tree of the release candidate ([ALC.md](ALC.md) Section 1.7) [TO CONFIRM: re-run on the commit tagged `v2.0` before release] |
 | Platform | Linux, Python 3.12.3, pytest 8.4.1, pluggy 1.6.0, pytest-asyncio 1.0.0 (mode `STRICT`), pytest-cov 7.1.0, mitmproxy 12.1.1; test tools installed from `src/requirements-dev.txt` |
 | Command | `cd /home/user/misp-guard/src && .venv/bin/python -m pytest -v -p no:cacheprovider` |
 | Collected | 326 test cases (112 test functions) |

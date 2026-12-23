@@ -5,7 +5,7 @@
 | **Document name** | Implementation Representation (ADV_IMP.1 Implementation representation of the TSF) |
 | **TOE** | MISP Guard v2.0 |
 | **Document version** | 1.0 (draft) |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL |
 
 ## 1. Introduction
@@ -77,11 +77,11 @@ $ git checkout v2.0
 
 ### 3.2. Verifying the Correspondence with the Evaluated Version
 
-1. The tag must designate the evaluated commit:
+1. The tag must contain the evaluated `src/` directory:
    ```
-   $ git rev-parse v2.0^{commit}
+   $ git rev-parse v2.0:src
    ```
-   Expected value: `[TO CONFIRM: commit of tag v2.0]`.
+   Expected value: `2ed0537b1e432ee02a288d15a267e926e2606c6b`.
 2. The working tree must be clean and identical to the tag:
    ```
    $ git status --porcelain --untracked-files=no
@@ -92,10 +92,20 @@ $ git checkout v2.0
    ```
    $ sha256sum src/mispguard.py src/config.schema.json src/logging.yaml
    ```
-   Expected values: `[TO CONFIRM: SHA-256 of the three TSF files at the tag v2.0]`.
+   Expected values:
+   ```
+   a9153ada24359163ad6e0728e962955c362b20f8823da18a2c68bbda7b051f5f  src/mispguard.py
+   29f329abeefa349e7e3e9f94c90f23a7142c090828a2a640ea38fbde62bb68f6  src/config.schema.json
+   ce37d5d41ea3986e7b15462035dd2431de26364cf6ccace3ff320dfdd7e7c5e9  src/logging.yaml
+   ```
 4. The list of the files of the TOE is obtained with `git ls-files`; it must match the classification of Section 2. Any file not listed in Section 2 must be reported to the developer.
+5. The tag must designate the commit recorded in the evaluation documents after the tag ([ALC.md](ALC.md) Section 1.7):
+   ```
+   $ git rev-parse v2.0^{commit}
+   ```
+   Expected value: `[TO CONFIRM: commit of tag v2.0]`. In the revision of the tag itself this value cannot be recorded; steps 1 and 3 identify the TOE there.
 
-The line numbers of Section 6 are given for the head of the development branch `docs/cc-evaluation-v1.5`, before the tag. They must be refreshed at the tag `v2.0` (Section 6.3) before the document is finalised.
+The line numbers of Section 6 are given for the `src/` tree `2ed0537b1e432ee02a288d15a267e926e2606c6b`. They remain valid at the tag `v2.0` if step 1 gives that tree; otherwise they must be refreshed (Section 6.3).
 
 ## 4. Language and Coding Conventions
 
@@ -149,7 +159,7 @@ The indirect dependencies (e.g. those of mitmproxy) are listed with their hashes
 - A range starts at the `class` or `def` line (or at the decorator) and ends at the last line of the body, including the trailing comment lines that belong to it.
 - The constructors (`__init__`) are part of the module of their class; the module `MispGuard` spans the whole class, which contains the methods listed separately.
 - The module-level imports (lines 1-19) are not a module; they identify the third-party interfaces of Section 5.
-- Line numbers at the head of the development branch `docs/cc-evaluation-v1.5`; to be refreshed at the tag `v2.0` (Section 6.3).
+- Line numbers for the `src/` tree `2ed0537b1e432ee02a288d15a267e926e2606c6b`; valid at the tag `v2.0` if `git rev-parse v2.0:src` gives that tree, to be refreshed otherwise (Section 6.3).
 
 ### 6.2. Module Table
 

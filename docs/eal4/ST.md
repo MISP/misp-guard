@@ -5,7 +5,7 @@
 | **Document** | Security Target |
 | **Evaluation** | [Common Criteria EAL 4 developer evidence](README.md), document version 1.0 (draft) |
 | **Target of Evaluation** | MISP Guard v2.0 |
-| **Date** | 2026-12-22 |
+| **Date** | 2026-12-23 |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg (developer of the TOE) |
 
 ## 1. Introduction
@@ -18,7 +18,7 @@
 | **Version** | 1.0 (draft), 2026-12-15 |
 | **Location** | `docs/eal4/ST.md` of the repository https://github.com/MISP/misp-guard |
 | **Author** | CIRCL - Computer Incident Response Center Luxembourg |
-| **Evaluation scheme** | [TO CONFIRM: EUCC (Regulation (EU) 2024/482) with the Luxembourg national cybersecurity certification authority (ILNAS) and the selected ITSEF] |
+| **Evaluation scheme** | [TO CONFIRM: certification scheme (e.g. EUCC or a national Common Criteria scheme), certification body and evaluation facility (ITSEF) to be selected] |
 
 ### 1.2. TOE Reference
 

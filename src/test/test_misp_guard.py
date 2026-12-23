@@ -3305,7 +3305,8 @@ class TestMispGuard:
     def start_upstream(pull_body: bytes, tls: Optional[ssl.SSLContext] = None):
         """
         Starts a destination on 127.0.0.2 that answers a POST (PUSH) with 200
-        and records its body, and a GET (PULL) with `pull_body`.
+        and a GET (PULL) with `pull_body`. Every request it receives is
+        recorded as (method, path, body) in the returned list.
         """
         received = []
 
@@ -3315,13 +3316,14 @@ class TestMispGuard:
 
             def do_POST(self):
                 length = int(self.headers.get("content-length", 0))
-                received.append(self.rfile.read(length))
+                received.append(("POST", self.path, self.rfile.read(length)))
                 self.send_response(200)
                 self.send_header("content-type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"saved": true}')
 
             def do_GET(self):
+                received.append(("GET", self.path, b""))
                 self.send_response(200)
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(pull_body)))
@@ -3409,7 +3411,8 @@ class TestMispGuard:
             upstream.shutdown()
             upstream.server_close()
 
-        assert received == []
+        # the PUSH is rejected before the destination, the PULL after its response
+        assert received == [("GET", "/events/view/" + event["Event"]["uuid"], b"")]
         log = (tmp_path / "logs" / "misp-guard.log").read_text()
         assert (
             "mitmproxy option stream_large_bodies set to None, "
@@ -3956,8 +3959,15 @@ class TestMispGuard:
             upstream.shutdown()
             upstream.server_close()
 
+        # untrusted destination: no request is relayed, only the TLS handshake
+        # of mitmproxy reaches it
         assert received == (
-            [json.dumps(compliant).encode()] if destination_trusted else []
+            [
+                ("POST", "/events/add", json.dumps(compliant).encode()),
+                ("GET", "/events/view/" + blocked["Event"]["uuid"], b""),
+            ]
+            if destination_trusted
+            else []
         )
         log = (tmp_path / "logs" / "misp-guard.log").read_text()
         assert (
